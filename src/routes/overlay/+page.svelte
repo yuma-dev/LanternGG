@@ -8,6 +8,7 @@
     onOverlayScanRequest,
     onOverlayChampion,
     getBuild,
+    getAugments,
     scanAugments,
     onAugmentScan,
     setOverlayHitRects,
@@ -73,6 +74,9 @@
   const EN_KEY = "lantern.overlay.modulesOn";
   let modulePos = $state<Record<string, Pos>>({});
   let enabledMods = $state<Set<string>>(new Set());
+  let augTab = $state<"prismatic" | "gold" | "silver">("prismatic"); // augments module tab
+  // slug -> display name (championAugments only carry slugs; the dictionary has the names).
+  let augName = $state<Map<string, string>>(new Map());
   try { modulePos = JSON.parse(localStorage.getItem(MOD_KEY) ?? "{}"); } catch {}
   try { enabledMods = new Set(JSON.parse(localStorage.getItem(EN_KEY) ?? "[]")); } catch {}
 
@@ -300,6 +304,9 @@
     ensureLol();
     app.previewHover = true; // the overlay previews hovered champs, before lock-in
     app.init();
+    getAugments()
+      .then((list) => (augName = new Map((list as { slug: string; name: string }[]).map((a) => [a.slug, a.name]))))
+      .catch(() => {});
     window.addEventListener("pointermove", moveDrag);
     window.addEventListener("pointerup", endDrag);
     // Hold-to-interact is driven by the Rust keyboard hook, so Tab must NOT do browser focus
@@ -397,19 +404,25 @@
                   </div>
                 </div>
               {:else if mod.id === "augments"}
-                {#each ["prismatic", "gold", "silver"] as rar}
-                  {#if gbAugTiers[rar]?.length}
-                    <div class="gm-sub" style="color:{RARITY_ACCENT[rar]}">{rar} · {gbAugTiers[rar].length}</div>
-                    <div class="augs">
-                      {#each gbAugTiers[rar] as a}
-                        <div class="aug" style="--rar:{RARITY_ACCENT[rar]}" title={a.slug}>
-                          <img src={augIcon(a.slug)} alt={a.slug} loading="lazy" />
-                          {#if a.tier}<i class="t" style="color:{tierColor(a.tier)}">{a.tier}</i>{/if}
-                        </div>
-                      {/each}
+                <div class="aug-tabs">
+                  {#each ["prismatic", "gold", "silver"] as rar}
+                    {#if gbAugTiers[rar]?.length}
+                      <button class="aug-tab" class:on={augTab === rar} style="--rar:{RARITY_ACCENT[rar]}"
+                              onpointerdown={(e) => e.stopPropagation()} onclick={() => (augTab = rar as typeof augTab)}>
+                        {rar} <span class="aug-tn">{gbAugTiers[rar].length}</span>
+                      </button>
+                    {/if}
+                  {/each}
+                </div>
+                <div class="aug-list">
+                  {#each gbAugTiers[augTab] ?? [] as a}
+                    <div class="aug-row" title={augName.get(a.slug) ?? a.slug}>
+                      <img src={augIcon(a.slug)} alt="" loading="lazy" style="border-color:{RARITY_ACCENT[a.rarity]}" />
+                      <span class="aug-rname">{augName.get(a.slug) ?? a.slug}</span>
+                      {#if a.tier}<i class="aug-rtier" style="color:{tierColor(a.tier)}">{a.tier}</i>{/if}
                     </div>
-                  {/if}
-                {/each}
+                  {/each}
+                </div>
               {:else if mod.id === "items"}
                 {#if gbCore.length}<div class="gm-sub">Core</div><div class="items wrap">{#each gbCore as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} loading="lazy" />{/each}</div>{/if}
                 {#if gbBoots.length}<div class="gm-sub">Boots</div><div class="items wrap">{#each gbBoots as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} loading="lazy" />{/each}</div>{/if}
@@ -689,6 +702,18 @@
   .gm-skills i { font-style: normal; }
   .gm-skills em { font-style: normal; color: #5b6675; font-weight: 500; }
   .items.wrap { flex-wrap: wrap; }
+
+  /* Augments module: rarity tabs + named list */
+  .aug-tabs { display: flex; gap: 5px; }
+  .aug-tab { flex: 1; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #aeb7c4; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 7px; padding: 4px 5px; cursor: pointer; }
+  .aug-tab.on { color: var(--rar); border-color: var(--rar); background: rgba(255,255,255,0.07); }
+  .aug-tn { opacity: 0.6; font-weight: 600; }
+  .aug-list { display: flex; flex-direction: column; gap: 2px; min-width: 214px; }
+  .aug-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 6px; }
+  .aug-row:hover { background: rgba(255,255,255,0.06); }
+  .aug-row img { width: 26px; height: 26px; border-radius: 6px; border: 1.5px solid; background: #0a0d12; flex: none; }
+  .aug-rname { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .aug-rtier { font-style: normal; font-weight: 800; font-size: 11px; flex: none; }
 
   /* Module toggle chips (bottom-center, only while Tab is held) */
   .g-toggles { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 999px; background: rgba(8,11,16,0.86); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.15); }
