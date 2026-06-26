@@ -31,6 +31,38 @@ pub async fn all_game_data() -> Result<Value, String> {
         .map_err(|e| e.to_string())
 }
 
+/// The local player's champion as a Data-Dragon slug (lowercased internal id, e.g. "monkeyking"
+/// for Wukong), or None if not in a game / can't be determined. Derives the slug from
+/// `rawChampionName` ("game_character_displayname_MonkeyKing") which matches the ddragon id
+/// convention — more reliable than the localized display name. Identifies the local player by
+/// the active player's name across the field-name variants Riot has used (summonerName / riotId).
+pub async fn local_champion_slug() -> Option<String> {
+    let data = all_game_data().await.ok()?;
+    let ap = data.get("activePlayer")?;
+    let me_name = ["summonerName", "riotId", "riotIdGameName"]
+        .iter()
+        .find_map(|k| ap.get(*k).and_then(|v| v.as_str()))?;
+
+    let players = data.get("allPlayers")?.as_array()?;
+    let me = players.iter().find(|p| {
+        ["summonerName", "riotId", "riotIdGameName"]
+            .iter()
+            .any(|k| p.get(*k).and_then(|v| v.as_str()) == Some(me_name))
+    })?;
+
+    let raw = me.get("rawChampionName").and_then(|v| v.as_str());
+    if let Some(raw) = raw {
+        if let Some(id) = raw.rsplit('_').next().filter(|s| !s.is_empty()) {
+            return Some(id.to_lowercase());
+        }
+    }
+    // Fallback: the localized display name, lowercased + stripped to alphanumerics.
+    me.get("championName")
+        .and_then(|v| v.as_str())
+        .map(|n| n.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase())
+        .filter(|s| !s.is_empty())
+}
+
 /// TEMP diagnostic: once a game is live, poll the API and report whether the word
 /// "augment" appears ANYWHERE in the data — and dump the raw JSON for inspection. Also
 /// probes a couple of guessed augment-specific endpoints. Runs until we've confirmed.

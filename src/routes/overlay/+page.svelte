@@ -242,6 +242,8 @@
 </script>
 
 <div class="stage" style="opacity:{opacity}">
+  <!-- Render only when docked to a target (in a game, or the client). Nothing on the desktop. -->
+  {#if geo.present}
   {#if context === "game"}
     <!-- ============ In-game overlay ============ -->
     <div class="game" bind:this={gameEl}>
@@ -470,6 +472,7 @@
         {#if b.mode === "arena"}<ArenaView build={b} />{:else}<BuildView build={b} />{/if}
       </div>
     </div>
+  {/if}
   {/if}
   {/if}
 </div>

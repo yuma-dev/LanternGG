@@ -335,6 +335,7 @@ fn enrich_build(mut b: Value, requested_slug: &str, rd: &RiotData) -> Value {
 async fn orchestrate() {
     let mut last_phase = String::new();
     let mut last_pushed: i64 = 0;
+    let mut last_ingame_champ: Option<String> = None;
     // autoApply persists across loop iterations so the UI keeps the "✓ applied" badge.
     let mut auto = json!({ "status": "idle", "lastChampion": null, "applied": null, "message": null });
     // Cache the LCU connection so we only run the (expensive) all-process scan in
@@ -405,6 +406,21 @@ async fn orchestrate() {
             "hoveredChampion": hovered_ref,
             "autoApply": auto,
         }));
+
+        // In-game: tell the overlay which champion is being played (drives the in-game build view
+        // + champion-aware augment ranking). Detected once per game; cleared when the game ends.
+        if phase == "InProgress" {
+            if last_ingame_champ.is_none() {
+                if let Some(slug) = liveclient::local_champion_slug().await {
+                    println!("[orch] in-game champion: {slug}");
+                    emit_overlay_champion(Some(slug.clone()));
+                    last_ingame_champ = Some(slug);
+                }
+            }
+        } else if last_ingame_champ.is_some() {
+            emit_overlay_champion(None);
+            last_ingame_champ = None;
+        }
 
         if phase != "ChampSelect" || champ_id == 0 || champ_id == last_pushed {
             continue; // nothing to push
