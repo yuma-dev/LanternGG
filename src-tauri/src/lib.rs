@@ -702,7 +702,16 @@ fn auto_scan_loop(app: tauri::AppHandle) {
 #[tauri::command]
 fn set_overlay_debug(enabled: bool) {
     #[cfg(windows)]
-    overlay::set_debug(enabled);
+    {
+        overlay::set_debug(enabled);
+        // Run the GPU capture session only while debug mode is on, so we don't hold capture/D3D
+        // resources (or capture the screen) when it isn't needed.
+        if enabled {
+            wgc::start();
+        } else {
+            wgc::stop();
+        }
+    }
     #[cfg(not(windows))]
     let _ = enabled;
 }

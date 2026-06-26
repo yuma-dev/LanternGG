@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use windows_capture::capture::{Context, GraphicsCaptureApiHandler};
+use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
 use windows_capture::frame::Frame;
 use windows_capture::graphics_capture_api::InternalCaptureControl;
 use windows_capture::monitor::Monitor;
@@ -36,7 +36,15 @@ fn shared() -> &'static Arc<Shared> {
     S.get_or_init(|| Arc::new(Shared::default()))
 }
 
-static STARTED: AtomicBool = AtomicBool::new(false);
+type HandlerError = Box<dyn std::error::Error + Send + Sync>;
+type Ctl = CaptureControl<Handler, HandlerError>;
+
+/// Live capture session (None when stopped). Tied to debug mode so we're not capturing — or
+/// holding GPU/D3D resources at process exit — when it isn't needed.
+fn control() -> &'static Mutex<Option<Ctl>> {
+    static C: OnceLock<Mutex<Option<Ctl>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(None))
+}
 
 struct Handler {
     shared: Arc<Shared>,
@@ -44,7 +52,7 @@ struct Handler {
 
 impl GraphicsCaptureApiHandler for Handler {
     type Flags = Arc<Shared>;
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = HandlerError;
 
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
         Ok(Self { shared: ctx.flags })
@@ -70,42 +78,57 @@ impl GraphicsCaptureApiHandler for Handler {
     }
 
     fn on_closed(&mut self) -> Result<(), Self::Error> {
-        STARTED.store(false, Ordering::Relaxed);
         Ok(())
     }
 }
 
-/// Start the WGC capture thread for the primary monitor (idempotent).
+/// Start primary-monitor capture (idempotent — no-op if already running). Free-threaded so it
+/// doesn't block; the returned control lets us stop it cleanly when debug mode turns off.
 pub fn start() {
-    if STARTED.swap(true, Ordering::Relaxed) {
-        return;
+    let mut guard = match control().lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    if guard.as_ref().is_some_and(|c| !c.is_finished()) {
+        return; // already running
     }
-    std::thread::spawn(|| {
-        let flags = shared().clone();
-        let monitor = match Monitor::primary() {
-            Ok(m) => m,
-            Err(e) => {
-                eprintln!("[wgc] no primary monitor: {e}");
-                STARTED.store(false, Ordering::Relaxed);
-                return;
-            }
-        };
-        let settings = Settings::new(
-            monitor,
-            CursorCaptureSettings::WithoutCursor,
-            DrawBorderSettings::WithoutBorder,
-            SecondaryWindowSettings::Default,
-            MinimumUpdateIntervalSettings::Default,
-            DirtyRegionSettings::Default,
-            ColorFormat::Bgra8,
-            flags,
-        );
-        println!("[wgc] starting primary-monitor capture");
-        if let Err(e) = Handler::start(settings) {
-            eprintln!("[wgc] capture failed: {e}");
-            STARTED.store(false, Ordering::Relaxed);
+    *guard = None; // drop any finished session
+
+    let flags = shared().clone();
+    let monitor = match Monitor::primary() {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("[wgc] no primary monitor: {e}");
+            return;
         }
-    });
+    };
+    let settings = Settings::new(
+        monitor,
+        CursorCaptureSettings::WithoutCursor,
+        DrawBorderSettings::WithoutBorder,
+        SecondaryWindowSettings::Default,
+        MinimumUpdateIntervalSettings::Default,
+        DirtyRegionSettings::Default,
+        ColorFormat::Bgra8,
+        flags,
+    );
+    match Handler::start_free_threaded(settings) {
+        Ok(ctl) => {
+            println!("[wgc] primary-monitor capture started");
+            *guard = Some(ctl);
+        }
+        Err(e) => eprintln!("[wgc] capture failed to start: {e}"),
+    }
+}
+
+/// Stop capture and release GPU resources (called when debug mode turns off / on shutdown).
+pub fn stop() {
+    if let Ok(mut guard) = control().lock() {
+        if let Some(ctl) = guard.take() {
+            let _ = ctl.stop();
+            println!("[wgc] primary-monitor capture stopped");
+        }
+    }
 }
 
 /// Request and return the latest captured frame as (w, h, BGRA8). Returns None if WGC hasn't
