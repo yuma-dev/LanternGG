@@ -6,6 +6,8 @@
     onOverlayTarget,
     onOverlayInteract,
     onOverlayScanRequest,
+    onOverlayChampion,
+    getBuild,
     scanAugments,
     onAugmentScan,
     setOverlayHitRects,
@@ -14,6 +16,7 @@
     type OverlayTarget,
     type AugmentScan,
   } from "$lib/tauri";
+  import type { Build } from "$lib/types";
   import { tierColor, ABILITY_COLOR, RARITY_ACCENT } from "$lib/ui";
   import { augmentIcon } from "$lib/config";
   import BuildView from "$lib/components/BuildView.svelte";
@@ -32,8 +35,37 @@
   let scan = $state<AugmentScan | null>(null);
   let scanning = $state(false);
   let scanErr = $state<string | null>(null);
-  // Pinned modules stay visible without Tab; clicks still pass through unless Tab is held.
-  let pinnedAugments = $state(true);
+  // The build panel stays open without Tab when pinned; clicks still pass through unless Tab held.
+  let pinnedPanel = $state(false);
+
+  // The champion being played (in-game: from the Live Client API; debug: a test champion). Drives
+  // the Tab-hold build view and champion-aware augment ranking.
+  let gameBuild = $state<Build | null>(null);
+  // slug -> this champion's tier for that augment
+  const champAug = $derived.by(() => {
+    const m = new Map<string, string | null>();
+    for (const a of gameBuild?.championAugments ?? []) m.set(a.slug, a.tier);
+    return m;
+  });
+  // Champion-specific tier when we know the champ, else the augment's generic tier.
+  function augTier(slug: string | null | undefined, generic: string | null | undefined): string | null {
+    if (slug && champAug.has(slug)) return champAug.get(slug) ?? null;
+    return generic ?? null;
+  }
+  // The detected card with the best (champ-aware) tier = the recommended pick.
+  const bestSlot = $derived.by(() => {
+    let slot = -1;
+    let rank = 99;
+    for (const c of scan?.cards ?? []) {
+      if (!c.match) continue;
+      const r = TIER_RANK[augTier(c.match.slug, c.match.tier) ?? "D"] ?? 9;
+      if (r < rank) {
+        rank = r;
+        slot = c.slot;
+      }
+    }
+    return slot;
+  });
 
   async function runScan() {
     if (scanning) return;
@@ -161,8 +193,9 @@
         if (r.width && r.height) rects.push([r.left, r.top, r.width, r.height]);
       };
       if (context === "game") {
-        // In-game: interactive ONLY while Tab is held (clicks pass through otherwise, even
-        // over pinned modules). When held, every visible game-overlay card is clickable.
+        // In-game: augment chips are never interactive (they sit above the cards and must let
+        // clicks reach the game). Only the Tab-hold panel + HUD become clickable, and only while
+        // Tab is held — pinned modules stay visible but click-through until then.
         if (tabHeld && gameEl) gameEl.querySelectorAll(".hit").forEach(push);
       } else {
         push(logoEl);
@@ -175,7 +208,7 @@
     });
   }
   $effect(() => {
-    void [context, tabHeld, scan, scanErr, scanning, pinnedAugments, railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
+    void [context, tabHeld, scan, scanErr, scanning, pinnedPanel, gameBuild, railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
     reportHitRects();
   });
 
@@ -192,56 +225,84 @@
       scan = s;
       if (s.present) scanErr = null;
     }).then((u) => unsubs.push(u));
+    // The champion being played → fetch its Arena build for the Tab-hold view + augment ranking.
+    onOverlayChampion(async (slug) => {
+      if (!slug) {
+        gameBuild = null;
+        return;
+      }
+      try {
+        gameBuild = await getBuild({ champion: slug, mode: "arena" });
+      } catch {
+        gameBuild = null;
+      }
+    }).then((u) => unsubs.push(u));
     return () => unsubs.forEach((u) => u());
   });
 </script>
 
 <div class="stage" style="opacity:{opacity}">
   {#if context === "game"}
-    <!-- ============ In-game overlay (CV augment helper) ============ -->
+    <!-- ============ In-game overlay ============ -->
     <div class="game" bind:this={gameEl}>
-      <!-- Augment chips — only cards whose name actually matched a known augment/item -->
+      <!-- Augment chips above each detected card (info only — never block the card) -->
       {#if scan?.present && scan.cards}
         {#each scan.cards.filter((c) => c.match) as c (c.slot)}
           {@const m = c.match}
+          {@const t = augTier(m?.slug, m?.tier)}
           <div
             class="aug-chip"
-            class:hit={pinnedAugments || tabHeld}
-            class:dim={!(pinnedAugments || tabHeld)}
+            class:best={c.slot === bestSlot}
             style="{chipStyle(c.cardRect)} --rar:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}"
           >
+            {#if c.slot === bestSlot}
+              <div class="chip-best">★ Best{gameBuild ? ` for ${gameBuild.champion.name}` : ""}</div>
+            {/if}
             <div class="chip-head">
               {#if m?.slug}<img class="chip-icon" src={augIcon(m.slug)} alt={m.name} />{/if}
               <div class="chip-name">
                 <b>{m?.name ?? "—"}</b>
                 <span class="chip-meta">
                   <i class="rar" style="color:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}">{c.rarity}</i>
-                  {#if m?.tier}<i class="tier" style="color:{tierColor(m.tier)}">{m.tier}</i>{/if}
+                  {#if t}<i class="tier" style="color:{tierColor(t)}">{t}</i>{/if}
                 </span>
               </div>
             </div>
-            {#if (pinnedAugments || tabHeld) && m?.desc}<div class="chip-desc">{m.desc}</div>{/if}
+            {#if m?.desc}<div class="chip-desc">{m.desc}</div>{/if}
           </div>
         {/each}
       {/if}
 
-      <!-- Status / control bar (top-center) -->
-      <div class="g-bar hit" class:held={tabHeld}>
-        <img class="g-logo" src="/lantern.png" alt="" />
-        {#if debugMode}<span class="g-tag">DEBUG</span>{/if}
-        {#if scanning}
-          <span class="g-msg">Scanning…</span>
-        {:else if scanErr}
-          <span class="g-msg dimtext">{scanErr}</span>
-        {:else if scan?.present}
-          <span class="g-msg">{scan.cards?.filter((c) => c.match).length ?? 0} identified</span>
-        {:else}
-          <span class="g-msg dimtext">Watching for augments… <i class="g-sub">(F8 to force)</i></span>
+      <!-- Tab-hold (or pinned) build panel — the champion's full Arena build -->
+      {#if tabHeld || pinnedPanel}
+        <div class="g-build hit" class:held={tabHeld}>
+          <div class="gb-bar">
+            {#if gameBuild?.champion.icon}<img class="gb-por" src={gameBuild.champion.icon} alt="" />{/if}
+            <b class="gb-name">{gameBuild?.champion.name ?? "Build"}</b>
+            {#if gameBuild?.tier}<i class="gb-tier" style="color:{tierColor(gameBuild.tier)}">{gameBuild.tier}</i>{/if}
+            <label class="gb-pin"><input type="checkbox" bind:checked={pinnedPanel} /> pin</label>
+          </div>
+          <div class="gb-scroll">
+            {#if gameBuild}
+              {#if gameBuild.mode === "arena"}<ArenaView build={gameBuild} />{:else}<BuildView build={gameBuild} />{/if}
+            {:else}
+              <div class="gb-empty">The build appears here once your champion is detected.</div>
+            {/if}
+          </div>
+        </div>
+      {/if}
+
+      <!-- Minimal bottom HUD: hint + (debug-only) controls -->
+      <div class="g-hud" class:held={tabHeld}>
+        {#if !tabHeld && !pinnedPanel}<span class="g-tip">Hold <b>Tab</b> for the build</span>{/if}
+        {#if tabHeld}
+          <span class="g-tip on">Tab — interactive</span>
+          <button class="g-mini hit" onclick={() => runScan()} disabled={scanning}>{scanning ? "…" : "Rescan"}</button>
         {/if}
-        <button class="g-btn" onclick={() => runScan()} disabled={scanning}>Scan (F8)</button>
-        <label class="g-pin"><input type="checkbox" bind:checked={pinnedAugments} /> Pin</label>
-        {#if debugMode}<button class="g-btn off" onclick={() => setOverlayDebug(false)}>Exit debug</button>{/if}
-        {#if !tabHeld}<span class="g-hint">hold Tab to click</span>{/if}
+        {#if debugMode}
+          <span class="g-tag hit">DEBUG</span>
+          <button class="g-mini off hit" onclick={() => setOverlayDebug(false)}>Exit</button>
+        {/if}
       </div>
     </div>
   {:else}
@@ -442,8 +503,9 @@
 
   /* ===== In-game overlay (CV augment helper) ===== */
   .game { position: absolute; inset: 0; }
-  .aug-chip { position: absolute; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1.5px solid var(--rar); background: rgba(8,11,16,0.86); box-shadow: 0 8px 24px rgba(0,0,0,0.5); backdrop-filter: blur(8px); overflow: hidden; transition: opacity 0.12s; }
-  .aug-chip.dim { opacity: 0.85; }
+  .aug-chip { position: absolute; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1.5px solid var(--rar); background: rgba(8,11,16,0.88); box-shadow: 0 8px 24px rgba(0,0,0,0.5); backdrop-filter: blur(8px); overflow: hidden; }
+  .aug-chip.best { border-color: #ffd86b; box-shadow: 0 0 0 1px #ffd86b, 0 10px 26px rgba(0,0,0,0.55); }
+  .chip-best { font-size: 10px; font-weight: 800; letter-spacing: 0.03em; color: #ffd86b; text-transform: uppercase; }
   .chip-head { display: flex; align-items: center; gap: 8px; }
   .chip-icon { width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--rar); flex: none; }
   .chip-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
@@ -451,21 +513,28 @@
   .chip-meta { display: flex; gap: 6px; font-size: 10px; }
   .chip-meta .rar { font-style: normal; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
   .chip-meta .tier { font-style: normal; font-weight: 800; }
-  .chip-desc { font-size: 11px; line-height: 1.35; color: #c5cdd9; max-height: 180px; overflow-y: auto; }
+  .chip-desc { font-size: 11px; line-height: 1.35; color: #c5cdd9; max-height: 200px; overflow-y: auto; }
 
-  .g-bar { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 11px; background: rgba(10,13,18,0.82); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.2); }
-  .g-bar.held { border-color: rgba(43,212,126,0.5); }
-  .g-logo { width: 22px; height: 22px; }
-  .g-msg { font-size: 12px; font-weight: 600; color: #eef2f7; }
-  .g-msg.dimtext, .dimtext { color: #8c96a6; font-weight: 500; }
-  .g-sub { font-style: normal; font-size: 10px; color: #6b7480; }
-  .g-btn { background: rgba(43,212,126,0.16); border: 1px solid rgba(43,212,126,0.4); color: #9af0c4; font-weight: 700; font-size: 12px; padding: 6px 11px; border-radius: 8px; cursor: pointer; }
-  .g-btn:disabled { opacity: 0.6; cursor: default; }
-  .g-btn.off { background: rgba(255,120,120,0.14); border-color: rgba(255,120,120,0.4); color: #ffb0b0; }
-  .g-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: #ffb84d; border: 1px solid rgba(255,184,77,0.5); border-radius: 6px; padding: 2px 6px; }
-  .g-pin { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #c5cdd9; }
-  .g-pin input { accent-color: #2bd47e; }
-  .g-hint { font-size: 10px; color: #7f8a99; font-style: italic; }
+  /* Tab-hold build panel (right side) */
+  .g-build { position: absolute; top: 16px; right: 16px; bottom: 16px; width: 412px; display: flex; flex-direction: column; background: rgba(7,9,11,0.94); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; box-shadow: 0 18px 48px rgba(0,0,0,0.6); backdrop-filter: blur(16px); overflow: hidden; }
+  .g-build.held { border-color: rgba(43,212,126,0.4); }
+  .gb-bar { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .gb-por { width: 28px; height: 28px; border-radius: 7px; border: 1px solid rgba(43,212,126,0.4); }
+  .gb-name { font-size: 13px; font-weight: 700; }
+  .gb-tier { font-style: normal; font-weight: 800; font-size: 12px; }
+  .gb-pin { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 11px; color: #c5cdd9; }
+  .gb-pin input { accent-color: #2bd47e; }
+  .gb-scroll { flex: 1; overflow-y: auto; padding: 14px; }
+  .gb-empty { color: #8c96a6; font-size: 12px; text-align: center; padding: 30px 16px; }
+
+  /* Minimal bottom HUD */
+  .g-hud { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
+  .g-tip { font-size: 11px; color: #aeb7c4; background: rgba(10,13,18,0.7); border: 1px solid rgba(255,255,255,0.07); border-radius: 999px; padding: 4px 11px; backdrop-filter: blur(10px); }
+  .g-tip.on { color: #9af0c4; border-color: rgba(43,212,126,0.4); }
+  .g-mini { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); color: #eef2f7; font-weight: 600; font-size: 11px; padding: 4px 11px; border-radius: 999px; cursor: pointer; }
+  .g-mini:disabled { opacity: 0.6; cursor: default; }
+  .g-mini.off { background: rgba(255,120,120,0.14); border-color: rgba(255,120,120,0.4); color: #ffb0b0; }
+  .g-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: #ffb84d; border: 1px solid rgba(255,184,77,0.5); border-radius: 999px; padding: 3px 8px; }
 
   /* Rail + cards (content-sized, left-anchored just inside the client edge, growing outward) */
   .rail { position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }

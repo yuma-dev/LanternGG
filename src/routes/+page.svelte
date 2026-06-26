@@ -8,21 +8,28 @@
   import ArenaView from "$lib/components/ArenaView.svelte";
   import HomeScreen from "$lib/components/HomeScreen.svelte";
   import ClientBar from "$lib/components/ClientBar.svelte";
-  import { setOverlayDebug } from "$lib/tauri";
+  import { setOverlayDebug, setOverlayChampion } from "$lib/tauri";
 
   let searchOpen = $state(false);
 
-  // Debug: show the in-game overlay over the whole screen (no League needed) so it can be
-  // tested against an Arena VOD. This is separate from the client overlay, which docks to the
-  // League client on its own.
+  // Debug: render the in-game overlay over the whole screen (no League needed) to test it against
+  // an Arena VOD. Hidden behind a keyboard shortcut (Ctrl+Shift+D) rather than a visible button.
+  // Feeds a test champion so the build view + champ-aware augment ranking are exercisable.
   let debugOverlay = $state(false);
   async function toggleDebugOverlay() {
-    debugOverlay = !debugOverlay;
+    const next = !debugOverlay;
     try {
-      await setOverlayDebug(debugOverlay);
+      await setOverlayDebug(next);
+      await setOverlayChampion(next ? (app.champion?.slug ?? "aurora") : null);
+      debugOverlay = next;
     } catch (e) {
       console.error("[debug overlay] toggle failed", e);
-      debugOverlay = !debugOverlay; // revert on failure
+    }
+  }
+  function onKey(e: KeyboardEvent) {
+    if (e.ctrlKey && e.shiftKey && (e.key === "D" || e.key === "d")) {
+      e.preventDefault();
+      toggleDebugOverlay();
     }
   }
 
@@ -30,6 +37,8 @@
   onMount(() => {
     ensureLol();
     app.init();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   });
 
   // Ready to render a build once both the build and the static enrichment data are in.
@@ -72,16 +81,15 @@
     </div>
   </div>
 
-  <!-- In-game overlay debug toggle (separate from the client overlay) -->
-  <div class="dbg">
-    <button class="dbg-btn" class:on={debugOverlay} onclick={toggleDebugOverlay}>
-      <span class="dbg-dot"></span>
-      {debugOverlay ? "In-game overlay: ON" : "Test in-game overlay"}
-    </button>
-    {#if debugOverlay}
-      <div class="dbg-hint">Full-screen overlay active. Play an Arena VOD and press <b>F8</b> to scan; hold <b>Tab</b> to click.</div>
-    {/if}
-  </div>
+  <!-- In-game overlay test mode — hidden behind Ctrl+Shift+D; only shows an indicator when on -->
+  {#if debugOverlay}
+    <div class="dbg">
+      <button class="dbg-btn on" onclick={toggleDebugOverlay}>
+        <span class="dbg-dot"></span> In-game overlay test · exit
+      </button>
+      <div class="dbg-hint">Full-screen overlay active. Hold <b>Tab</b> for the build · <b>Ctrl+Shift+D</b> to exit.</div>
+    </div>
+  {/if}
 </div>
 
 {#if searchOpen}

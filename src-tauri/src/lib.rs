@@ -716,6 +716,21 @@ fn set_overlay_debug(enabled: bool) {
     let _ = enabled;
 }
 
+/// Tell the in-game overlay which champion is being played, so it can show that champion's build
+/// (Tab-hold) and rank the on-screen augments by the champion's per-augment tier. `None` clears
+/// it. Set by the orchestrator in-game (from the Live Client API) and by the main window in debug
+/// mode (a test champion). Emitted as an `overlay-champion` event.
+fn emit_overlay_champion(slug: Option<String>) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit("overlay-champion", json!({ "slug": slug }));
+    }
+}
+
+#[tauri::command]
+fn set_overlay_champion(slug: Option<String>) {
+    emit_overlay_champion(slug);
+}
+
 /// Bring the main companion window to the foreground (used by the overlay's "Open" action).
 #[tauri::command]
 fn show_main_window() {
@@ -752,6 +767,7 @@ pub fn run() {
             apply_build,
             scan_augments,
             set_overlay_debug,
+            set_overlay_champion,
             show_main_window,
             overlay::overlay_set_hit_rects,
         ])

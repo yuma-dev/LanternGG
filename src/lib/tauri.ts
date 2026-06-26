@@ -108,6 +108,13 @@ export const showMainWindow = () => invoke("show_main_window");
 // Toggle debug full-screen overlay mode (covers the whole monitor; scans capture the screen).
 export const setOverlayDebug = (enabled: boolean) => invoke("set_overlay_debug", { enabled });
 
+// Tell the in-game overlay which champion is being played (build + champ-aware augments).
+export const setOverlayChampion = (slug: string | null) =>
+  invoke("set_overlay_champion", { slug });
+export function onOverlayChampion(cb: (slug: string | null) => void): Promise<UnlistenFn> {
+  return listen<{ slug: string | null }>("overlay-champion", (e) => cb(e.payload.slug));
+}
+
 // ----- Custom window controls (decorations are off) -----
 export const win = getCurrentWindow();
 export const minimizeWindow = () => win.minimize();
