@@ -7,6 +7,7 @@
     onOverlayInteract,
     onOverlayScanRequest,
     scanAugments,
+    onAugmentScan,
     setOverlayHitRects,
     setOverlayDebug,
     showMainWindow,
@@ -180,6 +181,11 @@
     onOverlayTarget((t) => (geo = t)).then((u) => unsubs.push(u));
     onOverlayInteract((a) => (tabHeld = a)).then((u) => unsubs.push(u));
     onOverlayScanRequest(() => runScan()).then((u) => unsubs.push(u));
+    // Automatic detection — backend pushes scans as augment screens come and go.
+    onAugmentScan((s) => {
+      scan = s;
+      if (s.present) scanErr = null;
+    }).then((u) => unsubs.push(u));
     return () => unsubs.forEach((u) => u());
   });
 </script>
@@ -224,7 +230,7 @@
         {:else if scan?.present}
           <span class="g-msg">{scan.cards?.filter((c) => c.match).length ?? 0} identified</span>
         {:else}
-          <span class="g-msg dimtext">Press F8 on the augment screen</span>
+          <span class="g-msg dimtext">Watching for augments… <i class="g-sub">(F8 to force)</i></span>
         {/if}
         <button class="g-btn" onclick={() => runScan()} disabled={scanning}>Scan (F8)</button>
         <label class="g-pin"><input type="checkbox" bind:checked={pinnedAugments} /> Pin</label>
@@ -446,6 +452,7 @@
   .g-logo { width: 22px; height: 22px; }
   .g-msg { font-size: 12px; font-weight: 600; color: #eef2f7; }
   .g-msg.dimtext, .dimtext { color: #8c96a6; font-weight: 500; }
+  .g-sub { font-style: normal; font-size: 10px; color: #6b7480; }
   .g-btn { background: rgba(43,212,126,0.16); border: 1px solid rgba(43,212,126,0.4); color: #9af0c4; font-weight: 700; font-size: 12px; padding: 6px 11px; border-radius: 8px; cursor: pointer; }
   .g-btn:disabled { opacity: 0.6; cursor: default; }
   .g-btn.off { background: rgba(255,120,120,0.14); border-color: rgba(255,120,120,0.4); color: #ffb0b0; }

@@ -32,6 +32,16 @@ pub fn debug_on() -> bool {
     DEBUG_FULLSCREEN.load(Ordering::Relaxed)
 }
 
+/// True while the in-game overlay is actually on screen (game context shown, or debug mode).
+/// The auto-scan loop uses this to know when to capture + detect augments.
+static GAME_SHOWN: AtomicBool = AtomicBool::new(false);
+fn set_game_shown(v: bool) {
+    GAME_SHOWN.store(v, Ordering::Relaxed);
+}
+pub fn game_overlay_active() -> bool {
+    debug_on() || GAME_SHOWN.load(Ordering::Relaxed)
+}
+
 // Logical-pixel margins the overlay adds around the client rect: room for the logo that
 // straddles the top-left corner and the modules that sit off the right edge.
 const M_LEFT: f64 = 90.0;
@@ -226,6 +236,7 @@ fn tracker_loop(app: AppHandle) {
         }
 
         let Some(chwnd) = client else {
+            set_game_shown(false);
             if shown {
                 let _ = overlay.hide();
                 shown = false;
@@ -243,6 +254,7 @@ fn tracker_loop(app: AppHandle) {
         let (cl, ct, cw, ch) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
         if cw < 200 || ch < 200 {
             // minimized / collapsed
+            set_game_shown(false);
             if shown {
                 let _ = overlay.hide();
                 shown = false;
@@ -316,6 +328,8 @@ fn tracker_loop(app: AppHandle) {
             shown = false;
             println!("[overlay] hidden (client not active)");
         }
+        // Let the auto-scan loop know the in-game overlay is up (only in game context).
+        set_game_shown(shown && context == "game");
 
         // Tell the page where the client sits inside the overlay (logical px).
         if tick.is_multiple_of(4) || last_geom == Some(geom) {

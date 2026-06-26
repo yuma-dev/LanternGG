@@ -92,6 +92,12 @@ export function onOverlayScanRequest(cb: () => void): Promise<UnlistenFn> {
   return listen("overlay-scan-request", () => cb());
 }
 
+// Automatic augment detection: the backend emits a scan result whenever the augment screen
+// appears/changes/disappears while the in-game (or debug) overlay is active.
+export function onAugmentScan(cb: (s: AugmentScan) => void): Promise<UnlistenFn> {
+  return listen<AugmentScan>("augment-scan", (e) => cb(e.payload));
+}
+
 // Report the overlay's interactive card rects (CSS px) so Rust can toggle click-through.
 export const setOverlayHitRects = (rects: [number, number, number, number][]) =>
   invoke("overlay_set_hit_rects", { rects });

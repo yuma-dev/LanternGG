@@ -503,10 +503,49 @@ fn get_prismatic() -> Result<Value, String> {
     serde_json::from_str(PRISMATIC_JSON).map_err(|e| e.to_string())
 }
 
-/// One-shot augment scan: capture the running game window, run the CV+OCR pipeline, and return
-/// the augments/items currently on offer with their static tier + description and on-screen
-/// card rect (client px) for the overlay to anchor chips. Hotkey-triggered — no continuous
-/// capture. Returns `{ present: false }` when no game / no selection screen is visible.
+/// Capture the source for an augment scan: the whole screen in debug mode (e.g. an Arena VOD),
+/// otherwise the running game window's client area.
+#[cfg(windows)]
+fn capture_for_scan(debug: bool) -> Result<(i32, i32, Vec<u8>), String> {
+    if debug {
+        capture::capture_primary_monitor_bgra()
+    } else {
+        let hwnd = capture::find_game_window().ok_or("game window not found")?;
+        capture::capture_window_bgra(hwnd)
+    }
+}
+
+/// OCR + match each detected card. Returns the `cards` array for the scan result.
+#[cfg(windows)]
+fn scan_cards(
+    frame: &augment_cv::Frame,
+    det: &augment_cv::Detection,
+    dict: &augment_cv::Dict,
+    w: i32,
+    h: i32,
+) -> Vec<Value> {
+    det.cards
+        .iter()
+        .map(|c| {
+            let name_r = augment_cv::name_rect(det.layout, c.slot, w, h);
+            let (cw, ch, crop) = frame.crop_bgra(name_r);
+            let text = augment_ocr::ocr_bgra(cw, ch, &crop).unwrap_or_default();
+            let hit = dict.best_match(&text, Some(&c.rarity));
+            json!({
+                "slot": c.slot,
+                "rarity": c.rarity,
+                "cardRect": augment_cv::card_rect(det.layout, c.slot, w, h),
+                "ocr": text,
+                "match": hit,
+            })
+        })
+        .collect()
+}
+
+/// One-shot augment scan: capture, run the CV+OCR pipeline, and return the augments/items on
+/// offer with their static tier + description and on-screen card rect for the overlay to anchor
+/// chips. Returns `{ present: false }` when no selection screen is visible. Used for the manual
+/// F8 force-rescan; the automatic path is `auto_scan_loop`.
 ///
 /// ToS: identification + static (pre-game) tier/description only — never live win rates or
 /// "pick this" suggestions (see docs/ingame-overlay-plan.md).
@@ -514,43 +553,83 @@ fn get_prismatic() -> Result<Value, String> {
 async fn scan_augments() -> Result<Value, String> {
     #[cfg(windows)]
     {
-        // Debug mode captures the whole screen (e.g. an Arena VOD); otherwise the game window.
-        let (w, h, buf) = if overlay::debug_on() {
-            capture::capture_primary_monitor_bgra()?
-        } else {
-            let hwnd = capture::find_game_window().ok_or("game window not found")?;
-            capture::capture_window_bgra(hwnd)?
-        };
+        let (w, h, buf) = capture_for_scan(overlay::debug_on())?;
         let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
         let Some(det) = augment_cv::detect_screen(&frame) else {
             return Ok(json!({ "present": false }));
         };
         let dict = augment_cv::Dict::from_json(AUGMENTS_JSON, PRISMATIC_JSON)?;
-        let mut cards = Vec::new();
-        for c in &det.cards {
-            let name_r = augment_cv::name_rect(det.layout, c.slot, w, h);
-            let (cw, ch, crop) = frame.crop_bgra(name_r);
-            let text = augment_ocr::ocr_bgra(cw, ch, &crop).unwrap_or_default();
-            let hit = dict.best_match(&text, Some(&c.rarity));
-            cards.push(json!({
-                "slot": c.slot,
-                "rarity": c.rarity,
-                "cardRect": augment_cv::card_rect(det.layout, c.slot, w, h),
-                "ocr": text,
-                "match": hit,
-            }));
-        }
-        Ok(json!({
-            "present": true,
-            "layout": det.layout.id,
-            "clientW": w,
-            "clientH": h,
-            "cards": cards,
-        }))
+        let cards = scan_cards(&frame, &det, &dict, w, h);
+        Ok(json!({ "present": true, "layout": det.layout.id, "clientW": w, "clientH": h, "cards": cards }))
     }
     #[cfg(not(windows))]
     {
         Err("augment scan is Windows-only".into())
+    }
+}
+
+/// Background loop that makes augment detection **automatic**: while the in-game (or debug)
+/// overlay is active, it captures + runs the cheap `detect_screen` (pixel sampling, no OCR) a
+/// few times a second. When an augment-selection screen appears it runs OCR once and emits the
+/// result as an `augment-scan` event; when the screen changes it re-scans; when it disappears it
+/// emits `{present:false}` to clear the chips. OCR (the expensive step) runs only on change.
+#[cfg(windows)]
+fn auto_scan_loop(app: tauri::AppHandle) {
+    let dict = match augment_cv::Dict::from_json(AUGMENTS_JSON, PRISMATIC_JSON) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("[autoscan] dict load failed: {e}");
+            return;
+        }
+    };
+    let mut last_sig = String::new();
+    loop {
+        std::thread::sleep(Duration::from_millis(700));
+
+        // Only run while the in-game overlay (or debug full-screen) is actually showing.
+        if !overlay::game_overlay_active() {
+            if !last_sig.is_empty() {
+                last_sig.clear();
+                let _ = app.emit("augment-scan", json!({ "present": false }));
+            }
+            continue;
+        }
+
+        let Ok((w, h, buf)) = capture_for_scan(overlay::debug_on()) else {
+            continue;
+        };
+        let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
+        let Some(det) = augment_cv::detect_screen(&frame) else {
+            // No selection screen — clear if we were showing one.
+            if !last_sig.is_empty() {
+                last_sig.clear();
+                let _ = app.emit("augment-scan", json!({ "present": false }));
+            }
+            continue;
+        };
+
+        // Signature = layout + per-slot rarity; stable for a given screen, so we OCR only when it
+        // changes (a new augment round) rather than every tick.
+        let sig = format!(
+            "{}|{}",
+            det.layout.id,
+            det.cards.iter().map(|c| format!("{}{}", c.slot, c.rarity)).collect::<Vec<_>>().join(",")
+        );
+        if sig == last_sig {
+            continue; // same screen already shown
+        }
+
+        let cards = scan_cards(&frame, &det, &dict, w, h);
+        let matched = cards.iter().filter(|c| !c["match"].is_null()).count();
+        let _ = app.emit(
+            "augment-scan",
+            json!({ "present": true, "layout": det.layout.id, "clientW": w, "clientH": h, "cards": cards }),
+        );
+        // Lock the signature only once we actually read a name — handles the card fade-in, where
+        // the first detection sees the frames before the text is legible (retry next tick).
+        if matched > 0 {
+            last_sig = sig;
+        }
     }
 }
 
@@ -616,6 +695,12 @@ pub fn run() {
                 match overlay::open_overlay(app.handle()) {
                     Ok(_) => overlay::start_tracker(app.handle().clone()),
                     Err(e) => eprintln!("[overlay] failed to create overlay webview: {e}"),
+                }
+                // Automatic augment detection: scans whenever the in-game/debug overlay is shown.
+                #[cfg(windows)]
+                {
+                    let h = app.handle().clone();
+                    std::thread::spawn(move || auto_scan_loop(h));
                 }
             }
             Ok(())
