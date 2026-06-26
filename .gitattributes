@@ -1,0 +1,15 @@
+# Normalize line endings to LF in the repo and on checkout, so a Windows
+# core.autocrlf=true setting doesn't rewrite every file to CRLF (and spam
+# "LF will be replaced by CRLF" warnings on every commit).
+* text=auto eol=lf
+
+# Treat binary assets as binary (never touch their bytes).
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.ico  binary
+*.icns binary
+*.mp4  binary
+*.ttf  binary
+*.woff binary
+*.woff2 binary

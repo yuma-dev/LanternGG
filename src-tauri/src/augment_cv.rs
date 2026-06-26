@@ -283,7 +283,7 @@ pub fn detect_screen(f: &Frame) -> Option<Detection> {
                 });
             }
         }
-        if !cards.is_empty() && best.as_ref().map_or(true, |b| score > b.2) {
+        if !cards.is_empty() && best.as_ref().is_none_or(|b| score > b.2) {
             best = Some((layout, cards, score));
         }
     }
@@ -427,10 +427,11 @@ impl Dict {
         // 1) longest verbatim substring match
         let mut best: Option<&DictEntry> = None;
         for e in self.entries.iter().filter(|e| in_pool(e)) {
-            if !e.norm.is_empty() && o.contains(&e.norm) {
-                if best.map_or(true, |b| e.norm.len() > b.norm.len()) {
-                    best = Some(e);
-                }
+            if !e.norm.is_empty()
+                && o.contains(&e.norm)
+                && best.is_none_or(|b| e.norm.len() > b.norm.len())
+            {
+                best = Some(e);
             }
         }
         if let Some(e) = best {
@@ -463,7 +464,7 @@ impl Dict {
                 bd = bd.min(lev(ob, nb));
             }
             let score = 1.0 - bd as f64 / l as f64;
-            if bf.map_or(true, |(_, s)| score > s) {
+            if bf.is_none_or(|(_, s)| score > s) {
                 bf = Some((e, score));
             }
         }

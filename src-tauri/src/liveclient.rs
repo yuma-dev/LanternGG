@@ -4,6 +4,10 @@
 //! the LCU). This is the lightweight, no-screen-capture data source for the in-game overlay
 //! (gold, items, abilities, timers) — and the probe we use to test whether Riot exposes
 //! Arena augment offers here.
+//!
+//! Kept for the planned in-game stats peek (gold/items/level) and as a re-runnable augment-API
+//! probe for future patches — not wired to a command yet. See docs/ingame-overlay-plan.md §5.
+#![allow(dead_code)]
 
 use serde_json::Value;
 

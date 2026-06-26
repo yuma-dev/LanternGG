@@ -10,8 +10,8 @@
 //! scoreboard, and a consuming global shortcut is exactly the kind of input interference that
 //! gets overlays flagged. The overlay's interactivity is still gated by hit-rects (see
 //! overlay.rs), so this only decides *when* those rects are reported.
-
-#![cfg(windows)]
+//!
+//! (The module is `#[cfg(windows)]`-gated where it's declared in lib.rs.)
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -41,7 +41,6 @@ pub fn start() {
     std::thread::spawn(|| unsafe { run() });
 }
 
-#[cfg(windows)]
 unsafe fn run() {
     // LPARAM/LRESULT/WPARAM are used by `proc`'s signature.
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};

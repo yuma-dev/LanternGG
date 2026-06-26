@@ -424,7 +424,7 @@ async fn orchestrate() {
         match fetch_build(&slug, mode, "recommended").await {
             Some(build) => {
                 println!("[orch] fetched in {}ms; pushing…", started.elapsed().as_millis());
-                let applied = push_build(&conn, &build, champ_id, &name, mode, map_id).await;
+                let applied = push_build(conn, &build, champ_id, &name, mode, map_id).await;
                 last_pushed = champ_id;
                 auto = json!({ "status": "applied", "lastChampion": locked_ref.clone(), "applied": applied,
                     "message": format!("{name} · {} · Recommended", mode_label(mode)) });

@@ -7,8 +7,8 @@
 //! for some hardware-accelerated game surfaces. League in **borderless** usually composites and
 //! captures via GDI; if a live test shows black frames, switch this to Windows.Graphics.Capture
 //! (WGC) — same output buffer, different acquisition. Tracked in docs/ingame-overlay-plan.md.
-
-#![cfg(windows)]
+//!
+//! (The module is `#[cfg(windows)]`-gated where it's declared in lib.rs.)
 
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -48,7 +48,7 @@ pub fn capture_window_bgra(hwnd: HWND) -> Result<(i32, i32, Vec<u8>), String> {
         let mut ok = PrintWindow(hwnd, mem, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
         let mut buf = read_dib(mem, bmp, w, h);
         // Attempt 2: BitBlt fallback if PrintWindow failed or produced a black frame.
-        if !ok || buf.as_ref().map_or(true, |b| is_mostly_black(b)) {
+        if !ok || buf.as_ref().is_none_or(|b| is_mostly_black(b)) {
             ok = BitBlt(mem, 0, 0, w, h, Some(hdc), 0, 0, SRCCOPY).is_ok();
             buf = read_dib(mem, bmp, w, h);
         }
@@ -83,7 +83,7 @@ unsafe fn read_dib(mem: HDC, bmp: windows::Win32::Graphics::Gdi::HBITMAP, w: i32
             biHeight: -h, // negative => top-down rows
             biPlanes: 1,
             biBitCount: 32,
-            biCompression: BI_RGB.0 as u32,
+            biCompression: BI_RGB.0,
             ..Default::default()
         },
         ..Default::default()

@@ -34,7 +34,7 @@ fn fixtures_match_ground_truth() {
     let mut pngs: Vec<_> = fs::read_dir(&fix)
         .expect("fixtures dir")
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().map_or(false, |x| x == "png"))
+        .filter(|p| p.extension().is_some_and(|x| x == "png"))
         .collect();
     pngs.sort();
     assert!(!pngs.is_empty(), "no fixtures found in {}", fix.display());

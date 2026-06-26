@@ -253,7 +253,7 @@ fn tracker_loop(app: AppHandle) {
                     println!("[overlay] shown over client {cw}x{ch} @ ({cl},{ct})");
                 }
                 shown = true;
-            } else if tick % 64 == 0 {
+            } else if tick.is_multiple_of(64) {
                 let _ = overlay.set_always_on_top(true);
             }
         } else if shown {
@@ -263,7 +263,7 @@ fn tracker_loop(app: AppHandle) {
         }
 
         // Tell the page where the client sits inside the overlay (logical px).
-        if tick % 4 == 0 || last_geom == Some(geom) {
+        if tick.is_multiple_of(4) || last_geom == Some(geom) {
             let _ = app.emit(
                 "overlay-target",
                 json!({
