@@ -5,6 +5,8 @@ pub mod augment_ocr;
 mod capture;
 #[cfg(windows)]
 mod hotkeys;
+#[cfg(windows)]
+mod wgc;
 mod lcu;
 mod liveclient;
 mod overlay;
@@ -531,6 +533,12 @@ fn save_capture_png(w: i32, h: i32, bgra: &[u8]) -> Result<String, String> {
 #[cfg(windows)]
 fn capture_for_scan(debug: bool) -> Result<(i32, i32, Vec<u8>), String> {
     if debug {
+        // Debug full-screen mode: the overlay covers the whole monitor, so capture the monitor.
+        // Prefer GPU capture (WGC); fall back to GDI if WGC hasn't produced a frame yet.
+        wgc::start();
+        if let Some(frame) = wgc::latest_frame() {
+            return Ok(frame);
+        }
         capture::capture_primary_monitor_bgra()
     } else {
         let hwnd = capture::find_game_window().ok_or("game window not found")?;

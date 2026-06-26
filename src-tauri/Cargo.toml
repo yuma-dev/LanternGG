@@ -51,4 +51,7 @@ windows = { version = "0.61", features = [
     "Storage_Streams",
     "Media_Ocr",
 ] }
+# GPU screen capture (Windows.Graphics.Capture). Frames stay GPU-resident; we pull on demand.
+# Robust where GDI BitBlt returns black (hardware-accelerated / fullscreen games).
+windows-capture = "2"
 
