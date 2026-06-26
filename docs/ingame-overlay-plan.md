@@ -29,6 +29,12 @@ real Arena match — couldn't be done offline).
   F8=scan, never consumed) drives `overlay-interact`/`overlay-scan-request`; the overlay page
   gates hit-rects on tab-hold and draws augment chips. Pinned modules stay visible but
   click-through until Tab.
+- ✅ **Debug full-screen mode** — toggle "Debug: scan whole screen" in the overlay options (or
+  `set_overlay_debug`): the overlay covers the whole primary monitor regardless of focused app,
+  and `scan_augments` captures the **screen** (`capture_primary_monitor_bgra`) instead of the
+  game window. Lets you play an **Arena VOD fullscreen** and exercise detection + the chip UI
+  end-to-end without a live game. Press **F8** (or the Scan button) to scan; "Exit debug" in the
+  bar turns it off. This is the recommended way to validate the remaining items below.
 
 **Remaining (needs a live match / can't verify offline):**
 - ▢ Confirm GDI `BitBlt` actually captures League's rendered surface (vs returning black). If
