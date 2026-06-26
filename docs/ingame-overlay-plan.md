@@ -29,12 +29,14 @@ real Arena match — couldn't be done offline).
   F8=scan, never consumed) drives `overlay-interact`/`overlay-scan-request`; the overlay page
   gates hit-rects on tab-hold and draws augment chips. Pinned modules stay visible but
   click-through until Tab.
-- ✅ **Debug full-screen mode** — toggle "Debug: scan whole screen" in the overlay options (or
-  `set_overlay_debug`): the overlay covers the whole primary monitor regardless of focused app,
-  and `scan_augments` captures the **screen** (`capture_primary_monitor_bgra`) instead of the
-  game window. Lets you play an **Arena VOD fullscreen** and exercise detection + the chip UI
-  end-to-end without a live game. Press **F8** (or the Scan button) to scan; "Exit debug" in the
-  bar turns it off. This is the recommended way to validate the remaining items below.
+- ✅ **Automatic detection** — `auto_scan_loop` continuously detects augment screens and shows
+  chips on its own (see §4.1); no manual trigger needed. F8 is just a force-rescan.
+- ✅ **Debug full-screen mode** — toggle **"Test in-game overlay"** in the **main companion
+  window** (or `set_overlay_debug`): the in-game overlay covers the whole primary monitor
+  regardless of focused app (no League needed), and scans capture the **screen**
+  (`capture_primary_monitor_bgra`). Play an **Arena VOD fullscreen** and augments are detected
+  automatically. The *client* overlay is a separate thing (champ-select build preview that docks
+  to the League client). "Exit debug" in the bar (or the main-window toggle) turns it off.
 
 **Remaining (needs a live match / can't verify offline):**
 - ▢ Confirm GDI `BitBlt` actually captures League's rendered surface (vs returning black). If
@@ -160,12 +162,15 @@ Implementation:
 Port the validated Node/PowerShell harness (`tests/augments/`) into the Tauri backend.
 See `augment-cv-ocr-findings` for the constants; the algorithm is settled, this is a port.
 
-### 4.1 Trigger (no continuous capture)
+### 4.1 Trigger — automatic detection (implemented)
 
-- **Hotkey-triggered single scan**, not a capture loop — cheap and avoids any "always watching"
-  perception. Optionally auto-trigger when the Live Client Data API indicates an augment round
-  (if a detectable signal exists; otherwise hotkey only).
-- One scan = one screen grab of the game window region.
+- **Automatic**: a background loop (`auto_scan_loop` in lib.rs) runs while the in-game/debug
+  overlay is active. Each ~700 ms it captures + runs the cheap `detect_screen` (pixel sampling,
+  no OCR). The instant an augment-selection screen appears it runs OCR **once** and shows the
+  chips; it re-scans on change and clears when the screen disappears. OCR (the expensive step)
+  runs only on change — so it's "continuous detection, on-demand OCR", not continuous OCR.
+- **F8** remains a manual force-rescan (`scan_augments` command).
+- Gated by `overlay::game_overlay_active()` so it only captures while the overlay is actually up.
 
 ### 4.2 Pipeline (Rust)
 
