@@ -79,11 +79,19 @@ frame sample y:    0.130 .. 0.648 of H, at the card's left/right edge cols
 
 ## Production port notes
 
-The CV (geometry + rarity) is simple arithmetic + pixel sampling → port to Rust
-with the `image` crate. OCR → `windows` crate `Windows.Media.Ocr` over a
-`SoftwareBitmap` built from the cropped BGRA8 buffer (no temp files, no Tesseract
-bundle). The matcher (`lib/match.cjs`) ports verbatim. Trigger a scan on hotkey
-(per earlier plan) — no continuous capture.
+**Ported to Rust (2026-06-26).** This pipeline now lives in
+`src-tauri/src/augment_cv.rs` (geometry + rarity + matcher) and `augment_ocr.rs`
+(`Windows.Media.Ocr` over a `SoftwareBitmap` from a BGRA8 buffer — no temp files,
+no Tesseract). A parity test scores the Rust port against these same fixtures:
+
+```
+cd src-tauri && cargo test --test augment_cv -- --nocapture   # 6/6, 16/16, 17/17
+```
+
+The live scanner is the `scan_augments` Tauri command (capture via `capture.rs` →
+detect → OCR → match), triggered by F8 in-game. See `docs/ingame-overlay-plan.md`.
+This Node harness remains the offline source of truth for tuning geometry/rarity
+constants before re-validating the Rust side.
 
 ## Fixtures
 

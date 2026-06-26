@@ -9,6 +9,39 @@ Pair with these memory notes (they are the source of the hard constraints below)
 
 ---
 
+## Status (as of 2026-06-26)
+
+The groundwork is **built and compiling**; what's left is **live in-game validation** (needs a
+real Arena match — couldn't be done offline).
+
+**Done (verified offline):**
+- ✅ **CV + OCR ported to Rust** — `src-tauri/src/augment_cv.rs` (geometry + rarity + matcher) and
+  `augment_ocr.rs` (Windows.Media.Ocr). Verified against the same fixtures as the Node harness:
+  **layout 6/6, rarity 16/16, names 17/17** — full parity. Run it:
+  ```
+  cd src-tauri && cargo test --test augment_cv -- --nocapture
+  ```
+- ✅ **`scan_augments` command** — `capture.rs` (GDI window capture) → detect → crop → OCR → match,
+  returns each card's rarity + static tier/desc + on-screen rect. TS binding `scanAugments()`.
+- ✅ **Overlay tracks the game window** — `overlay.rs` now prefers `League of Legends` over the
+  client, emits a `context` flag, and uses zero margins in game.
+- ✅ **Tab-hold + pin model** — `hotkeys.rs` (observe-only `WH_KEYBOARD_LL`: Tab=interact,
+  F8=scan, never consumed) drives `overlay-interact`/`overlay-scan-request`; the overlay page
+  gates hit-rects on tab-hold and draws augment chips. Pinned modules stay visible but
+  click-through until Tab.
+
+**Remaining (needs a live match / can't verify offline):**
+- ▢ Confirm GDI `BitBlt` actually captures League's rendered surface (vs returning black). If
+  black → swap `capture.rs` to Windows.Graphics.Capture (same output buffer). **This is the one
+  real unknown.**
+- ▢ Confirm chip anchoring lines up with the real on-screen cards (the physical→CSS `scanScale`
+  math in the overlay page) and that the overlay composites over borderless League.
+- ▢ Confirm the keyboard hook fires in-game under Vanguard (LL hooks are normally fine; verify).
+- ▢ Auto-trigger the scan on the augment round vs F8-only (needs a Live-Client-API signal probe).
+- ▢ In-game build/item reference modules (§6) — only the augment helper is wired so far.
+
+---
+
 ## 0. The hard boundary (read first — it shapes every decision)
 
 Riot policy + Vanguard reality, confirmed by reverse-engineering Blitz:
@@ -185,18 +218,18 @@ All read-only, all pre-game metadata or on-screen identification:
 
 ## 7. Phasing
 
-1. **Tracker → game window.** Extend `pids_for` + context detection; confirm the existing overlay
-   draws over borderless League and hides correctly on alt-tab. (Pure `overlay.rs` work.)
-2. **Tab-hold interaction.** Low-level keyboard hook → `overlay-interact` event; gate hit-rects on
-   it. Validate click-through both ways with a placeholder in-game module.
-3. **Pinning.** Page-side pinned state + persistence; verify pinned-but-click-through.
-4. **CV port — offline.** Port the pipeline to Rust, validate against the existing
-   `tests/augments/` fixtures + the source clip (parity with the Node harness before going live).
-5. **CV port — live.** Hotkey-triggered scan over the real game window; draw chips on real cards.
-6. **In-game modules.** Build reference + item cheat-sheet + optional stats peek.
+1. ✅ **Tracker → game window.** `pids_for(["League of Legends"])` + context detection in
+   `overlay.rs`. (Still need to confirm it draws over borderless League live.)
+2. ✅ **Tab-hold interaction.** `hotkeys.rs` low-level keyboard hook → `overlay-interact`; hit-rects
+   gated on it in the overlay page.
+3. ✅ **Pinning.** Page-side pinned state (pinned = visible but click-through until Tab). Persistence
+   to disk still TODO.
+4. ✅ **CV port — offline.** `augment_cv.rs` + `augment_ocr.rs`; parity test green (6/6, 16/16, 17/17).
+5. ▢ **CV port — live.** `scan_augments` is wired and the chips render; needs a real match to confirm
+   capture isn't black and anchoring is correct (the only steps that need a live game).
+6. ▢ **In-game modules.** Build reference + item cheat-sheet + optional stats peek (not started).
 
-Each phase is independently shippable and testable; 1–3 don't depend on the CV work and can land
-first.
+Phases 1–4 are done. Phase 5 is code-complete but unverified live; phase 6 is future work.
 
 ---
 
