@@ -35,8 +35,6 @@
   let scan = $state<AugmentScan | null>(null);
   let scanning = $state(false);
   let scanErr = $state<string | null>(null);
-  // The build panel stays open without Tab when pinned; clicks still pass through unless Tab held.
-  let pinnedPanel = $state(false);
 
   // The champion being played (in-game: from the Live Client API; debug: a test champion). Drives
   // the Tab-hold build view and champion-aware augment ranking.
@@ -66,6 +64,81 @@
     }
     return slot;
   });
+
+  // ---- In-game build, split into separate DRAGGABLE modules ----
+  type Pos = { x: number; y: number };
+  const MOD_KEY = "lantern.overlay.modulePos";
+  let modulePos = $state<Record<string, Pos>>({});
+  let pinnedMods = $state<Set<string>>(new Set());
+  try { modulePos = JSON.parse(localStorage.getItem(MOD_KEY) ?? "{}"); } catch {}
+
+  const gbBlock = (title: string) =>
+    gameBuild?.itemBlocks.find((bl) => bl.title === title)?.items ?? [];
+  const gbCore = $derived(gbBlock("Core Items"));
+  const gbBoots = $derived(gbBlock("Boots"));
+  const gbSituational = $derived(gbBlock("Slot Options"));
+  const gbPrismatics = $derived(gbBlock("Prismatic Items").slice(0, 9));
+  const gbSkills = $derived((gameBuild?.skillPriority?.match(/[QWER]/g) ?? []).slice(0, 3));
+  const gbAugTiers = $derived.by(() => {
+    const g: Record<string, { slug: string; tier: string | null; rarity: string }[]> = {
+      prismatic: [], gold: [], silver: [],
+    };
+    for (const a of gameBuild?.championAugments ?? []) (g[a.rarity] ??= []).push(a);
+    for (const k of Object.keys(g))
+      g[k].sort((x, y) => (TIER_RANK[x.tier ?? "D"] ?? 9) - (TIER_RANK[y.tier ?? "D"] ?? 9));
+    return g;
+  });
+
+  // Which modules have content to show (each is its own draggable card).
+  const buildModules = $derived.by(() => {
+    if (!gameBuild) return [] as { id: string; title: string }[];
+    const mods = [{ id: "champ", title: gameBuild.champion.name }];
+    if (["prismatic", "gold", "silver"].some((r) => gbAugTiers[r]?.length)) mods.push({ id: "augments", title: "Augments" });
+    if (gbCore.length || gbBoots.length || gbSituational.length) mods.push({ id: "items", title: "Items" });
+    if (gbPrismatics.length) mods.push({ id: "prismatics", title: "Prismatic Items" });
+    if (gameBuild.runes || gameBuild.summonerSpells.length) mods.push({ id: "runes", title: "Runes & Spells" });
+    return mods;
+  });
+
+  // Default layout (spread along the two side columns so modules don't cover the augment cards).
+  function defaultPos(id: string): Pos {
+    const w = geo.clientW ?? 1280;
+    const right = Math.max(20, w - 286);
+    const left = 20;
+    const d: Record<string, Pos> = {
+      champ: { x: left, y: 80 }, augments: { x: left, y: 168 },
+      items: { x: right, y: 80 }, prismatics: { x: right, y: 250 }, runes: { x: right, y: 470 },
+    };
+    return d[id] ?? { x: left, y: 80 };
+  }
+  // Clamp a stored/default position so the module always stays on-screen.
+  function posOf(id: string): Pos {
+    const p = modulePos[id] ?? defaultPos(id);
+    const w = geo.clientW ?? 1280;
+    const h = geo.clientH ?? 720;
+    return { x: Math.max(0, Math.min(p.x, w - 90)), y: Math.max(0, Math.min(p.y, h - 44)) };
+  }
+
+  let drag = $state<{ id: string; dx: number; dy: number } | null>(null);
+  function startDrag(id: string, e: PointerEvent) {
+    e.preventDefault();
+    const p = posOf(id);
+    drag = { id, dx: e.clientX - p.x, dy: e.clientY - p.y };
+  }
+  function moveDrag(e: PointerEvent) {
+    if (!drag) return;
+    modulePos = { ...modulePos, [drag.id]: { x: e.clientX - drag.dx, y: e.clientY - drag.dy } };
+  }
+  function endDrag() {
+    if (!drag) return;
+    drag = null;
+    try { localStorage.setItem(MOD_KEY, JSON.stringify(modulePos)); } catch {}
+  }
+  function togglePin(id: string) {
+    const s = new Set(pinnedMods);
+    if (s.has(id)) s.delete(id); else s.add(id);
+    pinnedMods = s;
+  }
 
   async function runScan() {
     if (scanning) return;
@@ -208,7 +281,7 @@
     });
   }
   $effect(() => {
-    void [context, tabHeld, scan, scanErr, scanning, pinnedPanel, gameBuild, railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
+    void [context, tabHeld, scan, scanErr, scanning, gameBuild, buildModules, modulePos, pinnedMods, drag, railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
     reportHitRects();
   });
 
@@ -216,7 +289,12 @@
     ensureLol();
     app.previewHover = true; // the overlay previews hovered champs, before lock-in
     app.init();
-    const unsubs: Array<() => void> = [];
+    window.addEventListener("pointermove", moveDrag);
+    window.addEventListener("pointerup", endDrag);
+    const unsubs: Array<() => void> = [
+      () => window.removeEventListener("pointermove", moveDrag),
+      () => window.removeEventListener("pointerup", endDrag),
+    ];
     onOverlayTarget((t) => (geo = t)).then((u) => unsubs.push(u));
     onOverlayInteract((a) => (tabHeld = a)).then((u) => unsubs.push(u));
     onOverlayScanRequest(() => runScan()).then((u) => unsubs.push(u));
@@ -275,37 +353,78 @@
         {/each}
       {/if}
 
-      <!-- Tab-hold (or pinned) build panel — the champion's full Arena build -->
-      {#if tabHeld || pinnedPanel}
-        <div class="g-build hit" class:held={tabHeld}>
-          <div class="gb-bar">
-            {#if gameBuild?.champion.icon}<img class="gb-por" src={gameBuild.champion.icon} alt="" />{/if}
-            <b class="gb-name">{gameBuild?.champion.name ?? "Build"}</b>
-            {#if gameBuild?.tier}<i class="gb-tier" style="color:{tierColor(gameBuild.tier)}">{gameBuild.tier}</i>{/if}
-            <label class="gb-pin"><input type="checkbox" bind:checked={pinnedPanel} /> pin</label>
+      <!-- Build modules — separate, draggable cards (hold Tab to drag/interact; pin to keep) -->
+      {#each buildModules as mod (mod.id)}
+        {#if tabHeld || pinnedMods.has(mod.id)}
+          {@const p = posOf(mod.id)}
+          <div class="g-mod hit" class:dragging={drag?.id === mod.id}
+               style="left:{(geo.marginLeft ?? 0) + p.x}px; top:{(geo.marginTop ?? 0) + p.y}px">
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div class="gm-head" onpointerdown={(e) => startDrag(mod.id, e)}>
+              <span class="gm-grip">⠿</span>
+              <span class="gm-title">{mod.title}</span>
+              {#if mod.id === "champ" && gameBuild?.tier}
+                <i class="gm-tier" style="color:{tierColor(gameBuild.tier)}">{gameBuild.tier}</i>
+              {/if}
+              <button class="gm-pin" class:on={pinnedMods.has(mod.id)} onpointerdown={(e) => e.stopPropagation()} onclick={() => togglePin(mod.id)} title="Keep pinned">📌</button>
+            </div>
+            <div class="gm-body">
+              {#if mod.id === "champ"}
+                <div class="gm-champ">
+                  {#if gameBuild?.champion.icon}<img class="gm-por" src={gameBuild.champion.icon} alt="" />{/if}
+                  <div class="gm-cstat">
+                    {#if gameBuild?.winRate}<span><b>{gameBuild.winRate}%</b> WR</span>{/if}
+                    {#if gameBuild?.pickRate}<span class="dim">{gameBuild.pickRate}% PR</span>{/if}
+                    {#if gbSkills.length}<span class="gm-skills">{#each gbSkills as s, i}<i style="color:{ABILITY_COLOR[s]}">{s}</i>{#if i < gbSkills.length - 1}<em>›</em>{/if}{/each}</span>{/if}
+                  </div>
+                </div>
+              {:else if mod.id === "augments"}
+                {#each ["prismatic", "gold", "silver"] as rar}
+                  {#if gbAugTiers[rar]?.length}
+                    <div class="arow">
+                      <span class="rar-tag" style="color:{RARITY_ACCENT[rar]}">{rar}</span>
+                      <div class="augs">
+                        {#each gbAugTiers[rar].slice(0, 4) as a}
+                          <div class="aug" style="--rar:{RARITY_ACCENT[rar]}" title={a.slug}>
+                            <img src={augIcon(a.slug)} alt={a.slug} />
+                            {#if a.tier}<i class="t" style="color:{tierColor(a.tier)}">{a.tier}</i>{/if}
+                          </div>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
+                {/each}
+              {:else if mod.id === "items"}
+                {#if gbCore.length}<div class="gm-sub">Core</div><div class="items">{#each gbCore as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} />{/each}</div>{/if}
+                {#if gbBoots.length}<div class="gm-sub">Boots</div><div class="items">{#each gbBoots as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} />{/each}</div>{/if}
+                {#if gbSituational.length}<div class="gm-sub">Situational</div><div class="items wrap">{#each gbSituational as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} />{/each}</div>{/if}
+              {:else if mod.id === "prismatics"}
+                <div class="items wrap">{#each gbPrismatics as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} />{/each}</div>
+              {:else if mod.id === "runes"}
+                <div class="strip">
+                  {#if gameBuild?.runes}
+                    {@const k = lol.perkIcon(gameBuild.runes.selectedPerkIds[0])}
+                    {#if k}<img class="rune" src={k} alt="Keystone" />{/if}
+                    {@const sec = lol.styleIcon(gameBuild.runes.subStyleId)}
+                    {#if sec}<img class="rune sub" src={sec} alt="Secondary" />{/if}
+                  {/if}
+                  <div class="spells">{#each gameBuild?.summonerSpells ?? [] as sp}<img src={lol.spellView(sp).icon} alt={lol.spellView(sp).name} />{/each}</div>
+                </div>
+              {/if}
+            </div>
           </div>
-          <div class="gb-scroll">
-            {#if gameBuild}
-              {#if gameBuild.mode === "arena"}<ArenaView build={gameBuild} />{:else}<BuildView build={gameBuild} />{/if}
-            {:else}
-              <div class="gb-empty">The build appears here once your champion is detected.</div>
-            {/if}
-          </div>
+        {/if}
+      {/each}
+
+      <!-- Debug-only HUD (hidden in real games) -->
+      {#if debugMode}
+        <div class="g-hud">
+          <span class="g-tag hit">DEBUG</span>
+          {#if tabHeld}<button class="g-mini hit" onclick={() => runScan()} disabled={scanning}>{scanning ? "…" : "Rescan"}</button>{/if}
+          <button class="g-mini off hit" onclick={() => setOverlayDebug(false)}>Exit</button>
+          {#if !gameBuild}<span class="g-tip">no champion — hold Tab shows modules once detected</span>{/if}
         </div>
       {/if}
-
-      <!-- Minimal bottom HUD: hint + (debug-only) controls -->
-      <div class="g-hud" class:held={tabHeld}>
-        {#if !tabHeld && !pinnedPanel}<span class="g-tip">Hold <b>Tab</b> for the build</span>{/if}
-        {#if tabHeld}
-          <span class="g-tip on">Tab — interactive</span>
-          <button class="g-mini hit" onclick={() => runScan()} disabled={scanning}>{scanning ? "…" : "Rescan"}</button>
-        {/if}
-        {#if debugMode}
-          <span class="g-tag hit">DEBUG</span>
-          <button class="g-mini off hit" onclick={() => setOverlayDebug(false)}>Exit</button>
-        {/if}
-      </div>
     </div>
   {:else}
   <!-- Logo hub -->
@@ -518,22 +637,31 @@
   .chip-meta .tier { font-style: normal; font-weight: 800; }
   .chip-desc { font-size: 11px; line-height: 1.35; color: #c5cdd9; max-height: 200px; overflow-y: auto; }
 
-  /* Tab-hold build panel (right side) */
-  .g-build { position: absolute; top: 16px; right: 16px; bottom: 16px; width: 412px; display: flex; flex-direction: column; background: rgba(7,9,11,0.94); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; box-shadow: 0 18px 48px rgba(0,0,0,0.6); backdrop-filter: blur(16px); overflow: hidden; }
-  .g-build.held { border-color: rgba(43,212,126,0.4); }
-  .gb-bar { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); }
-  .gb-por { width: 28px; height: 28px; border-radius: 7px; border: 1px solid rgba(43,212,126,0.4); }
-  .gb-name { font-size: 13px; font-weight: 700; }
-  .gb-tier { font-style: normal; font-weight: 800; font-size: 12px; }
-  .gb-pin { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 11px; color: #c5cdd9; }
-  .gb-pin input { accent-color: #2bd47e; }
-  .gb-scroll { flex: 1; overflow-y: auto; padding: 14px; }
-  .gb-empty { color: #8c96a6; font-size: 12px; text-align: center; padding: 30px 16px; }
+  /* Draggable build modules */
+  .g-mod { position: absolute; width: fit-content; max-width: 270px; background: rgba(8,11,16,0.92); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); backdrop-filter: blur(14px) saturate(1.15); overflow: hidden; }
+  .g-mod.dragging { border-color: rgba(43,212,126,0.6); box-shadow: 0 16px 40px rgba(0,0,0,0.6); }
+  .gm-head { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-bottom: 1px solid rgba(255,255,255,0.06); cursor: grab; touch-action: none; }
+  .gm-head:active { cursor: grabbing; }
+  .gm-grip { color: #5b6675; font-size: 12px; }
+  .gm-title { font-size: 12px; font-weight: 700; }
+  .gm-tier { font-style: normal; font-weight: 800; font-size: 11px; }
+  .gm-pin { margin-left: auto; background: none; border: none; font-size: 12px; opacity: 0.4; cursor: pointer; padding: 0 2px; line-height: 1; }
+  .gm-pin.on { opacity: 1; }
+  .gm-body { padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
+  .gm-sub { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #8c96a6; }
+  .gm-champ { display: flex; align-items: center; gap: 9px; }
+  .gm-por { width: 36px; height: 36px; border-radius: 8px; border: 1px solid rgba(43,212,126,0.4); }
+  .gm-cstat { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #aeb7c4; }
+  .gm-cstat b { color: #2bd47e; }
+  .gm-cstat .dim { color: #7f8a99; font-size: 10px; }
+  .gm-skills { display: flex; align-items: center; gap: 3px; font-weight: 800; }
+  .gm-skills i { font-style: normal; }
+  .gm-skills em { font-style: normal; color: #5b6675; font-weight: 500; }
+  .items.wrap { flex-wrap: wrap; }
 
-  /* Minimal bottom HUD */
+  /* Debug-only bottom HUD */
   .g-hud { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
   .g-tip { font-size: 11px; color: #aeb7c4; background: rgba(10,13,18,0.7); border: 1px solid rgba(255,255,255,0.07); border-radius: 999px; padding: 4px 11px; backdrop-filter: blur(10px); }
-  .g-tip.on { color: #9af0c4; border-color: rgba(43,212,126,0.4); }
   .g-mini { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); color: #eef2f7; font-weight: 600; font-size: 11px; padding: 4px 11px; border-radius: 999px; cursor: pointer; }
   .g-mini:disabled { opacity: 0.6; cursor: default; }
   .g-mini.off { background: rgba(255,120,120,0.14); border-color: rgba(255,120,120,0.4); color: #ffb0b0; }
