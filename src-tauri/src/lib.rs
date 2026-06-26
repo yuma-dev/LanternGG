@@ -514,8 +514,13 @@ fn get_prismatic() -> Result<Value, String> {
 async fn scan_augments() -> Result<Value, String> {
     #[cfg(windows)]
     {
-        let hwnd = capture::find_game_window().ok_or("game window not found")?;
-        let (w, h, buf) = capture::capture_window_bgra(hwnd)?;
+        // Debug mode captures the whole screen (e.g. an Arena VOD); otherwise the game window.
+        let (w, h, buf) = if overlay::debug_on() {
+            capture::capture_primary_monitor_bgra()?
+        } else {
+            let hwnd = capture::find_game_window().ok_or("game window not found")?;
+            capture::capture_window_bgra(hwnd)?
+        };
         let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
         let Some(det) = augment_cv::detect_screen(&frame) else {
             return Ok(json!({ "present": false }));
@@ -547,6 +552,17 @@ async fn scan_augments() -> Result<Value, String> {
     {
         Err("augment scan is Windows-only".into())
     }
+}
+
+/// Toggle debug full-screen overlay mode: the overlay covers the whole primary monitor (any app
+/// focused) and `scan_augments` captures the screen instead of the game window — for testing the
+/// augment UI/detection against Arena VODs without a live game.
+#[tauri::command]
+fn set_overlay_debug(enabled: bool) {
+    #[cfg(windows)]
+    overlay::set_debug(enabled);
+    #[cfg(not(windows))]
+    let _ = enabled;
 }
 
 /// Bring the main companion window to the foreground (used by the overlay's "Open" action).
@@ -584,6 +600,7 @@ pub fn run() {
             get_prismatic,
             apply_build,
             scan_augments,
+            set_overlay_debug,
             show_main_window,
             overlay::overlay_set_hit_rects,
         ])

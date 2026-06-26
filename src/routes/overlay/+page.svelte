@@ -8,6 +8,7 @@
     onOverlayScanRequest,
     scanAugments,
     setOverlayHitRects,
+    setOverlayDebug,
     showMainWindow,
     type OverlayTarget,
     type AugmentScan,
@@ -25,6 +26,7 @@
 
   // ---- In-game overlay state ----
   const context = $derived(geo.context ?? "client");
+  const debugMode = $derived(geo.debug ?? false);
   let tabHeld = $state(false); // hold-to-interact (in-game)
   let scan = $state<AugmentScan | null>(null);
   let scanning = $state(false);
@@ -214,6 +216,7 @@
       <!-- Status / control bar (top-center) -->
       <div class="g-bar hit" class:held={tabHeld}>
         <img class="g-logo" src="/lantern.png" alt="" />
+        {#if debugMode}<span class="g-tag">DEBUG</span>{/if}
         {#if scanning}
           <span class="g-msg">Scanning…</span>
         {:else if scanErr}
@@ -225,6 +228,7 @@
         {/if}
         <button class="g-btn" onclick={() => runScan()} disabled={scanning}>Scan (F8)</button>
         <label class="g-pin"><input type="checkbox" bind:checked={pinnedAugments} /> Pin</label>
+        {#if debugMode}<button class="g-btn off" onclick={() => setOverlayDebug(false)}>Exit debug</button>{/if}
         {#if !tabHeld}<span class="g-hint">hold Tab to click</span>{/if}
       </div>
     </div>
@@ -249,6 +253,7 @@
       <label class="o-row"><span>Modules</span><input type="checkbox" bind:checked={showModules} /></label>
       <label class="o-row"><span>Opacity</span><input type="range" min="0.5" max="1" step="0.05" bind:value={opacity} /></label>
       <button class="o-open" onclick={() => showMainWindow()}>Open companion</button>
+      <button class="o-open" onclick={() => { setOverlayDebug(true); optionsOpen = false; }} title="Cover the whole screen so you can test augment detection against an Arena VOD">🖥 Debug: scan whole screen</button>
     </div>
   {/if}
 
@@ -444,6 +449,8 @@
   .g-msg.dimtext, .dimtext { color: #8c96a6; font-weight: 500; }
   .g-btn { background: rgba(43,212,126,0.16); border: 1px solid rgba(43,212,126,0.4); color: #9af0c4; font-weight: 700; font-size: 12px; padding: 6px 11px; border-radius: 8px; cursor: pointer; }
   .g-btn:disabled { opacity: 0.6; cursor: default; }
+  .g-btn.off { background: rgba(255,120,120,0.14); border-color: rgba(255,120,120,0.4); color: #ffb0b0; }
+  .g-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: #ffb84d; border: 1px solid rgba(255,184,77,0.5); border-radius: 6px; padding: 2px 6px; }
   .g-pin { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #c5cdd9; }
   .g-pin input { accent-color: #2bd47e; }
   .g-hint { font-size: 10px; color: #7f8a99; font-style: italic; }

@@ -12,11 +12,25 @@
 
 use serde_json::json;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 
 pub const OVERLAY_LABEL: &str = "overlay";
+
+/// Debug full-screen mode: when on, the overlay covers the whole primary monitor regardless of
+/// which app is focused (and the augment scan captures the screen, not the game window), so an
+/// Arena VOD played fullscreen exercises the entire detection + chip UI without a live game.
+static DEBUG_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+
+pub fn set_debug(on: bool) {
+    DEBUG_FULLSCREEN.store(on, Ordering::Relaxed);
+    println!("[overlay] debug full-screen mode {}", if on { "ON" } else { "off" });
+}
+pub fn debug_on() -> bool {
+    DEBUG_FULLSCREEN.load(Ordering::Relaxed)
+}
 
 // Logical-pixel margins the overlay adds around the client rect: room for the logo that
 // straddles the top-left corner and the modules that sit off the right edge.
@@ -90,10 +104,9 @@ pub fn start_tracker(app: AppHandle) {
 
 #[cfg(windows)]
 fn tracker_loop(app: AppHandle) {
-    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindow,
-        IsWindowVisible,
+        GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
     };
 
     // The overlay docks to either the champ-select client (LeagueClientUx) or the in-game
@@ -134,6 +147,48 @@ fn tracker_loop(app: AppHandle) {
             Some(w) => w,
             None => continue,
         };
+
+        // --- Debug full-screen mode: cover the whole primary monitor, always visible, no window
+        // tracking. Lets an Arena VOD played fullscreen drive the augment UI + detection. ---
+        if debug_on() {
+            if let Some(r) = primary_monitor_rect() {
+                let scale = overlay.scale_factor().unwrap_or(1.0);
+                let (ox, oy, ow, oh) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
+                let geom = (ox, oy, ow, oh);
+                if last_geom != Some(geom) {
+                    let _ = overlay.set_position(PhysicalPosition::new(ox, oy));
+                    let _ = overlay.set_size(PhysicalSize::new(ow.max(1) as u32, oh.max(1) as u32));
+                    last_geom = Some(geom);
+                }
+                if !shown {
+                    let _ = overlay.show();
+                    let _ = overlay.set_always_on_top(true);
+                    shown = true;
+                    println!("[overlay] DEBUG full-screen: covering {ow}x{oh}");
+                } else if tick.is_multiple_of(64) {
+                    let _ = overlay.set_always_on_top(true);
+                }
+                let cw = ow as f64 / scale;
+                let ch = oh as f64 / scale;
+                let _ = app.emit(
+                    "overlay-target",
+                    json!({
+                        "present": true, "active": true, "context": "game", "debug": true,
+                        "marginLeft": 0.0, "marginTop": 0.0,
+                        "clientW": cw, "clientH": ch, "overlayW": cw, "overlayH": ch,
+                        "monLeft": 0.0, "monTop": 0.0, "monRight": cw, "monBottom": ch,
+                    }),
+                );
+                context = "game";
+                interact_tick(&app, &overlay, "game", ox, oy, scale, &mut last_tab, &mut ignoring);
+            }
+            continue;
+        } else if shown && last_geom.is_some() && client.is_none() {
+            // Just left debug mode with no client to track — hide so the normal path re-acquires.
+            let _ = overlay.hide();
+            shown = false;
+            last_geom = None;
+        }
 
         // Keep the League PID set fresh so the by-process foreground test below stays correct
         // even when the client recreates or restarts its windows. Only while hidden (idle 250ms
@@ -289,36 +344,57 @@ fn tracker_loop(app: AppHandle) {
             continue;
         }
 
-        // --- 3b. In-game hotkeys (observe-only): Tab=hold-to-interact, F8=scan ---
-        let tab = crate::hotkeys::tab_down();
-        if tab != last_tab {
-            let _ = app.emit("overlay-interact", json!({ "active": tab }));
-            last_tab = tab;
-        }
-        if context == "game" && crate::hotkeys::take_scan_request() {
-            let _ = app.emit("overlay-scan-request", json!({}));
-        }
+        interact_tick(&app, &overlay, context, ox, oy, scale, &mut last_tab, &mut ignoring);
+    }
+}
 
-        // --- 4. Click-through toggle from cursor position vs the page's card rects ---
-        let mut p = POINT::default();
-        let inside = if unsafe { GetCursorPos(&mut p) }.is_ok() {
-            let rects = hit_rects().lock().map(|g| g.clone()).unwrap_or_default();
-            rects.iter().any(|[x, y, w, h]| {
-                let rx = ox as f64 + x * scale;
-                let ry = oy as f64 + y * scale;
-                (p.x as f64) >= rx
-                    && (p.x as f64) < rx + w * scale
-                    && (p.y as f64) >= ry
-                    && (p.y as f64) < ry + h * scale
-            })
-        } else {
-            false
-        };
-        // interactive over a card, click-through everywhere else
-        if inside == ignoring {
-            let _ = overlay.set_ignore_cursor_events(!inside);
-            ignoring = !inside;
-        }
+/// Shared per-tick interaction: emit Tab-hold / scan-request hotkey events, then toggle
+/// click-through based on whether the cursor is over one of the page's reported card rects.
+/// `ox/oy` are the overlay's screen origin (physical px); `scale` its DPI factor.
+#[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
+fn interact_tick(
+    app: &AppHandle,
+    overlay: &tauri::WebviewWindow,
+    context: &str,
+    ox: i32,
+    oy: i32,
+    scale: f64,
+    last_tab: &mut bool,
+    ignoring: &mut bool,
+) {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    // --- In-game hotkeys (observe-only): Tab=hold-to-interact, F8=scan ---
+    let tab = crate::hotkeys::tab_down();
+    if tab != *last_tab {
+        let _ = app.emit("overlay-interact", json!({ "active": tab }));
+        *last_tab = tab;
+    }
+    if context == "game" && crate::hotkeys::take_scan_request() {
+        let _ = app.emit("overlay-scan-request", json!({}));
+    }
+
+    // --- Click-through toggle from cursor position vs the page's card rects ---
+    let mut p = POINT::default();
+    let inside = if unsafe { GetCursorPos(&mut p) }.is_ok() {
+        let rects = hit_rects().lock().map(|g| g.clone()).unwrap_or_default();
+        rects.iter().any(|[x, y, w, h]| {
+            let rx = ox as f64 + x * scale;
+            let ry = oy as f64 + y * scale;
+            (p.x as f64) >= rx
+                && (p.x as f64) < rx + w * scale
+                && (p.y as f64) >= ry
+                && (p.y as f64) < ry + h * scale
+        })
+    } else {
+        false
+    };
+    // interactive over a card, click-through everywhere else
+    if inside == *ignoring {
+        let _ = overlay.set_ignore_cursor_events(!inside);
+        *ignoring = !inside;
     }
 }
 
@@ -336,6 +412,27 @@ fn monitor_work_area(hwnd: windows::Win32::Foundation::HWND) -> Option<windows::
         };
         if GetMonitorInfoW(mon, &mut mi).as_bool() {
             Some(mi.rcWork)
+        } else {
+            None
+        }
+    }
+}
+
+/// Full bounds (physical px) of the primary monitor — used by debug full-screen mode.
+#[cfg(windows)]
+fn primary_monitor_rect() -> Option<windows::Win32::Foundation::RECT> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+    };
+    unsafe {
+        let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(mon, &mut mi).as_bool() {
+            Some(mi.rcMonitor)
         } else {
             None
         }

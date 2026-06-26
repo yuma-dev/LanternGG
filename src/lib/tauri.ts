@@ -64,6 +64,7 @@ export interface OverlayTarget {
   present: boolean;
   active?: boolean;
   context?: "client" | "game"; // which window we're docked to
+  debug?: boolean; // debug full-screen mode (covers the whole monitor)
   marginLeft?: number; // client top-left X within the overlay (CSS px)
   marginTop?: number; // client top-left Y within the overlay (CSS px)
   clientW?: number;
@@ -97,6 +98,9 @@ export const setOverlayHitRects = (rects: [number, number, number, number][]) =>
 
 // Bring the main companion window forward.
 export const showMainWindow = () => invoke("show_main_window");
+
+// Toggle debug full-screen overlay mode (covers the whole monitor; scans capture the screen).
+export const setOverlayDebug = (enabled: boolean) => invoke("set_overlay_debug", { enabled });
 
 // ----- Custom window controls (decorations are off) -----
 export const win = getCurrentWindow();

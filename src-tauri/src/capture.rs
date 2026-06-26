@@ -126,6 +126,53 @@ fn is_mostly_black(buf: &[u8]) -> bool {
     seen == 0 || (lit as f64 / seen as f64) < 0.002
 }
 
+/// Capture the **primary monitor** to (width, height, BGRA8 top-down buffer) via the screen DC.
+/// Used by debug full-screen mode: it grabs whatever is on screen (e.g. an Arena VOD played
+/// fullscreen), so the detection + chip UI can be exercised without a live game.
+pub fn capture_primary_monitor_bgra() -> Result<(i32, i32, Vec<u8>), String> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+    };
+    unsafe {
+        let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+            return Err("capture: GetMonitorInfo failed".into());
+        }
+        let r = mi.rcMonitor;
+        let (x, y, w, h) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
+        if w <= 0 || h <= 0 {
+            return Err("capture: bad monitor rect".into());
+        }
+
+        let screen = GetDC(None); // whole-screen DC
+        if screen.is_invalid() {
+            return Err("capture: GetDC(screen) failed".into());
+        }
+        let mem = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, HGDIOBJ(bmp.0));
+        let blit = BitBlt(mem, 0, 0, w, h, Some(screen), x, y, SRCCOPY);
+        let buf = read_dib(mem, bmp, w, h);
+
+        SelectObject(mem, old);
+        let _ = DeleteObject(HGDIOBJ(bmp.0));
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+
+        if blit.is_err() {
+            return Err("capture: screen BitBlt failed".into());
+        }
+        // Don't hard-fail on a dark frame here — a paused/blank VOD is legitimately dark and
+        // detect_screen will just find no cards.
+        buf.ok_or_else(|| "capture: GetDIBits failed".into()).map(|b| (w, h, b))
+    }
+}
+
 /// Find the running game window (`League of Legends.exe`), if any.
 pub fn find_game_window() -> Option<HWND> {
     let pids = crate::overlay::pids_for(&["League of Legends"]);
