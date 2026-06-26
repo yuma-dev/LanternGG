@@ -277,31 +277,4 @@ impl Lcu {
         });
         self.put(&path, body).await
     }
-
-    /// Debug probe: replace any sets whose title starts with `prefix` with `new_sets`, keeping
-    /// every other (user) set. Used to test which item-set scopings the Arena shop surfaces.
-    pub async fn replace_prefixed_sets(
-        &self,
-        summoner_id: i64,
-        prefix: &str,
-        new_sets: Vec<Value>,
-    ) -> Result<(), String> {
-        let path = format!("/lol-item-sets/v1/item-sets/{summoner_id}/sets");
-        let existing = self.get(&path).await.unwrap_or(Value::Null);
-        let mut sets: Vec<Value> = existing
-            .get("itemSets")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|s| !s.get("title").and_then(|t| t.as_str()).unwrap_or("").starts_with(prefix))
-            .collect();
-        sets.extend(new_sets);
-        let body = json!({
-            "accountId": existing.get("accountId").cloned().unwrap_or(json!(0)),
-            "itemSets": sets,
-            "timestamp": existing.get("timestamp").cloned().unwrap_or(json!(0))
-        });
-        self.put(&path, body).await
-    }
 }

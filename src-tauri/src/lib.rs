@@ -326,7 +326,6 @@ fn enrich_build(mut b: Value, requested_slug: &str, rd: &RiotData) -> Value {
 async fn orchestrate() {
     let mut last_phase = String::new();
     let mut last_pushed: i64 = 0;
-    let mut test_pushed = false; // TEMP: 4 Arena item-set probes, pushed once per champ select
     // autoApply persists across loop iterations so the UI keeps the "✓ applied" badge.
     let mut auto = json!({ "status": "idle", "lastChampion": null, "applied": null, "message": null });
     // Cache the LCU connection so we only run the (expensive) all-process scan in
@@ -385,20 +384,8 @@ async fn orchestrate() {
             }
             queue_mode = conn.gameflow_session().await.ok()
                 .and_then(|s| s.pointer("/gameData/queue/gameMode").and_then(|m| m.as_str().map(String::from)));
-
-            // TEMP probe: in an Arena champ select, push the 4 test item sets once — no champ
-            // needed, so it works even for random picks.
-            let is_arena = queue_mode.as_deref().map(|m| riotdata::mode_info(m).0) == Some("arena");
-            if is_arena && !test_pushed {
-                test_pushed = true;
-                match push_test_sets(conn).await {
-                    Ok(_) => println!("[orch] pushed 4 Arena test item sets"),
-                    Err(e) => println!("[orch] test set push failed: {e}"),
-                }
-            }
         } else {
             last_pushed = 0;
-            test_pushed = false;
         }
 
         set_client_state(json!({
@@ -509,45 +496,6 @@ fn get_prismatic() -> Result<Value, String> {
     serde_json::from_str(PRISMATIC_JSON).map_err(|e| e.to_string())
 }
 
-/// Push 4 item sets with different scoping (the 2×2 of map × champion) so we can see which
-/// the Arena shop surfaces. Champion-agnostic — works even for random picks. Titles use "|"
-/// (not " · ") so normal auto-pushes don't delete them.
-async fn push_test_sets(conn: &lcu::Lcu) -> Result<(), String> {
-    let rd = riotdata::load().await?;
-    let summ = conn.current_summoner().await?;
-    let sid = summ.get("summonerId").and_then(|v| v.as_i64()).ok_or("no summonerId")?;
-    let vlad = rd.champ_slug_to_key.get("vladimir").copied().unwrap_or(8);
-
-    let block = |items: &[i64]| {
-        json!({ "type": "Test",
-            "items": items.iter().map(|id| json!({ "id": id.to_string(), "count": 1 })).collect::<Vec<_>>() })
-    };
-    let mk = |title: &str, maps: Vec<i64>, champs: Vec<i64>, items: &[i64]| {
-        json!({ "title": title, "type": "custom", "map": "any", "mode": "any",
-            "sortrank": 0, "startedFrom": "blank",
-            "associatedMaps": maps, "associatedChampions": champs, "blocks": [block(items)] })
-    };
-
-    let sets = vec![
-        mk("LANTERN TEST A | no map | no champ", vec![], vec![], &[3031, 3087, 1038]),
-        mk("LANTERN TEST B | Arena map(30) | no champ", vec![30], vec![], &[3089, 3157, 4645]),
-        mk("LANTERN TEST C | Arena map(30) | Vladimir", vec![30], vec![vlad], &[3072, 6673, 3153]),
-        mk("LANTERN TEST D | no map | Vladimir", vec![], vec![vlad], &[6672, 3046, 3026]),
-    ];
-    conn.replace_prefixed_sets(sid, "LANTERN TEST", sets).await?;
-    println!("[debug] pushed 4 test item sets (A/B/C/D) for summoner {sid}");
-    Ok(())
-}
-
-/// Manual trigger for the 4 test sets (kept as a button too).
-#[tauri::command]
-async fn debug_push_test_sets() -> Result<String, String> {
-    let lock = lcu::discover().ok_or("League client is not running")?;
-    let conn = lcu::Lcu::connect(&lock).ok_or("could not connect to the League client")?;
-    push_test_sets(&conn).await?;
-    Ok("Pushed 4 test sets (A/B/C/D). Open the Arena shop → Item Sets and note which appear (C & D only show on Vladimir).".into())
-}
-
 /// Bring the main companion window to the foreground (used by the overlay's "Open" action).
 #[tauri::command]
 fn show_main_window() {
@@ -582,7 +530,6 @@ pub fn run() {
             get_augments,
             get_prismatic,
             apply_build,
-            debug_push_test_sets,
             show_main_window,
             overlay::overlay_set_hit_rects,
         ])

@@ -8,20 +8,8 @@
   import ArenaView from "$lib/components/ArenaView.svelte";
   import HomeScreen from "$lib/components/HomeScreen.svelte";
   import ClientBar from "$lib/components/ClientBar.svelte";
-  import { debugPushTestSets } from "$lib/tauri";
 
   let searchOpen = $state(false);
-
-  // TEMP debug: probe which item-set scopings show in the Arena shop.
-  let testMsg = $state<string | null>(null);
-  async function pushTestSets() {
-    testMsg = "Pushing…";
-    try {
-      testMsg = await debugPushTestSets();
-    } catch (e) {
-      testMsg = String(e);
-    }
-  }
 
   // Boot: load Data Dragon static data + champion list + live client state.
   onMount(() => {
@@ -68,13 +56,6 @@
       {/if}
     </div>
   </div>
-
-  {#if app.client.connected}
-    <div class="debug">
-      <button onclick={pushTestSets}>🧪 Push 4 test item sets</button>
-      {#if testMsg}<div class="dmsg">{testMsg}</div>{/if}
-    </div>
-  {/if}
 </div>
 
 {#if searchOpen}
@@ -82,39 +63,6 @@
 {/if}
 
 <style>
-  .debug {
-    position: fixed;
-    left: 14px;
-    bottom: 14px;
-    z-index: 60;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    align-items: flex-start;
-  }
-  .debug button {
-    background: #241a2e;
-    border: 1px solid #5a3a7a;
-    color: #d9c2f0;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 7px 12px;
-    border-radius: 8px;
-  }
-  .debug button:hover {
-    border-color: #8a5ab0;
-  }
-  .debug .dmsg {
-    max-width: 320px;
-    font-family: var(--mono);
-    font-size: 10.5px;
-    color: var(--text-2);
-    background: var(--card);
-    border: 1px solid var(--line-2);
-    border-radius: 8px;
-    padding: 7px 9px;
-    line-height: 1.4;
-  }
   .app {
     display: flex;
     flex-direction: column;

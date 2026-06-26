@@ -27,9 +27,6 @@ export const getPrismatic = () => invoke<any>("get_prismatic");
 export const applyBuild = (build: Build, mode: Mode) =>
   invoke<{ runes: boolean; items: boolean; spells: boolean }>("apply_build", { build, mode });
 
-// Debug: push 3 differently-scoped item sets to probe Arena shop visibility.
-export const debugPushTestSets = () => invoke<string>("debug_push_test_sets");
-
 export function onClientState(cb: (s: ClientState) => void): Promise<UnlistenFn> {
   return listen<ClientState>("client-state", (e) => cb(e.payload));
 }
