@@ -759,6 +759,19 @@ pub fn run() {
             let _ = APP.set(app.handle().clone());
             tauri::async_runtime::spawn(orchestrate());
 
+            // The main companion window owns the app lifecycle: closing it must shut everything
+            // down (the always-on-top overlay webview otherwise keeps the process alive).
+            if let Some(main) = app.get_webview_window("main") {
+                let handle = app.handle().clone();
+                main.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                        #[cfg(windows)]
+                        wgc::stop();
+                        handle.exit(0);
+                    }
+                });
+            }
+
             #[cfg(desktop)]
             {
                 // Docked client overlay: a single transparent always-on-top webview that the
