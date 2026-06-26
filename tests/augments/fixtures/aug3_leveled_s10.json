@@ -1,0 +1,6 @@
+{ "screen": "augment-3card", "layout": "3card",
+  "cards": [
+    { "name": "We'll Be Right Back", "rarity": "gold", "kind": "augment" },
+    { "name": "Stats on Stats!",     "rarity": "gold", "kind": "augment" },
+    { "name": "Extendo-Arm",         "rarity": "gold", "kind": "augment" }
+  ] }

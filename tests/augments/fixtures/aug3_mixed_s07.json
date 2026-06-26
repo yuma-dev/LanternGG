@@ -1,0 +1,6 @@
+{ "screen": "augment-3card", "layout": "3card",
+  "cards": [
+    { "name": "Mad Scientist", "rarity": "prismatic", "kind": "augment" },
+    { "name": "Heavy Hitter",  "rarity": "silver",    "kind": "augment" },
+    { "name": "Goliath",       "rarity": "prismatic", "kind": "augment" }
+  ] }

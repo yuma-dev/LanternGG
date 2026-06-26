@@ -1,0 +1,76 @@
+//! In-game Live Client Data API (https://127.0.0.1:2999/liveclientdata/*).
+//!
+//! Available only while a game is in progress. No auth; self-signed cert (same handling as
+//! the LCU). This is the lightweight, no-screen-capture data source for the in-game overlay
+//! (gold, items, abilities, timers) — and the probe we use to test whether Riot exposes
+//! Arena augment offers here.
+
+use serde_json::Value;
+
+const BASE: &str = "https://127.0.0.1:2999/liveclientdata";
+
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .build()
+        .expect("reqwest client")
+}
+
+pub async fn all_game_data() -> Result<Value, String> {
+    client()
+        .get(format!("{BASE}/allgamedata"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// TEMP diagnostic: once a game is live, poll the API and report whether the word
+/// "augment" appears ANYWHERE in the data — and dump the raw JSON for inspection. Also
+/// probes a couple of guessed augment-specific endpoints. Runs until we've confirmed.
+pub async fn probe_augments() {
+    let c = client();
+    let guesses = [
+        "/allgamedata",
+        "/activeplayer",
+        "/playeraugments",
+        "/activeplayeraugments",
+        "/playerlist",
+    ];
+    let mut announced_ingame = false;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+
+        // /allgamedata is the superset; only probe further once it's reachable (in-game).
+        let Ok(resp) = c.get(format!("{BASE}/allgamedata")).send().await else { continue; };
+        let Ok(text) = resp.text().await else { continue; };
+        if !announced_ingame {
+            println!("[liveclient] in-game: /allgamedata reachable ({} bytes)", text.len());
+            announced_ingame = true;
+        }
+
+        let has_augment = text.to_lowercase().contains("augment");
+        let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("dbg-liveclient.json");
+        let _ = std::fs::write(&out, &text);
+
+        if has_augment {
+            println!("[liveclient] *** 'augment' FOUND in /allgamedata — dumping all endpoints ***");
+            for ep in guesses {
+                if let Ok(r) = c.get(format!("{BASE}{ep}")).send().await {
+                    let status = r.status();
+                    let body = r.text().await.unwrap_or_default();
+                    let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("..")
+                        .join(format!("dbg-liveclient-{}.json", ep.trim_start_matches('/')));
+                    let _ = std::fs::write(&f, &body);
+                    println!("[liveclient]   {ep} -> {status} ({} bytes)", body.len());
+                }
+            }
+            println!("[liveclient] dumps written to dbg-liveclient-*.json");
+        } else if announced_ingame {
+            println!("[liveclient] in-game, no 'augment' mention yet (waiting for augment-select round)…");
+        }
+    }
+}

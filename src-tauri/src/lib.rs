@@ -1,0 +1,607 @@
+mod lcu;
+mod liveclient;
+mod overlay;
+mod riotdata;
+
+use riotdata::RiotData;
+use serde_json::{json, Value};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use tauri::{Emitter, Manager};
+
+/// LanternGG homeserver: a public static file host serving build/augment JSON and mirrored
+/// augment icons. This is the app's sole build-data source (replacing the old metasrc scraper).
+const DATA_BASE: &str = "https://lantern.yuma-homeserver.online";
+
+// Arena augment tier list + Aurora's prismatic items, baked into the binary as an offline
+// fallback (the homeserver serves the live datasets at /augments.json).
+const AUGMENTS_JSON: &str = include_str!("../../data/augments.json");
+const PRISMATIC_JSON: &str = include_str!("../../data/prismatic.json");
+
+static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+/// Shared HTTP client for homeserver + Data Dragon fetches.
+fn http() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(reqwest::Client::new)
+}
+
+/// Last-known live client state, mirrored to the frontend via the `client-state` event and
+/// readable on demand via the `get_client_state` command.
+fn client_state_cell() -> &'static Mutex<Value> {
+    static C: OnceLock<Mutex<Value>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(default_client_state()))
+}
+
+fn default_client_state() -> Value {
+    json!({
+        "connected": false,
+        "phase": "None",
+        "queueMode": null,
+        "lockedChampion": null,
+        "hoveredChampion": null,
+        "autoApply": { "status": "idle", "lastChampion": null, "applied": null, "message": null }
+    })
+}
+
+/// Store the latest client state and push it to the UI.
+fn set_client_state(v: Value) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit("client-state", v.clone());
+    }
+    if let Ok(mut g) = client_state_cell().lock() {
+        *g = v;
+    }
+}
+
+// The metasrc DOM harvester (a hidden WebView2 that loaded build pages and scraped them)
+// has been removed. Build data now comes from the LanternGG homeserver as ready-made JSON.
+
+/// Fetch a single build from the homeserver: GET /builds/<mode>/<slug>/<style>.json.
+/// Returns the raw build JSON (champion is a slug string; enrich_build attaches the object).
+async fn fetch_build(slug: &str, mode: &str, style: &str) -> Option<Value> {
+    let style = if style.is_empty() { "recommended" } else { style };
+    let url = format!("{DATA_BASE}/builds/{mode}/{slug}/{style}.json");
+    let resp = match http().get(&url).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            println!("[data] GET {url} failed: {e}");
+            return None;
+        }
+    };
+    if !resp.status().is_success() {
+        println!("[data] GET {url} -> {}", resp.status());
+        return None;
+    }
+    match resp.json::<Value>().await {
+        Ok(v) => Some(v),
+        Err(e) => {
+            println!("[data] bad JSON from {url}: {e}");
+            None
+        }
+    }
+}
+
+/// Fetch the Arena augment tier list from the homeserver (/augments.json), rewriting each
+/// relative icon path to an absolute homeserver URL so the UI can use it directly.
+async fn fetch_augments() -> Option<Value> {
+    let url = format!("{DATA_BASE}/augments.json");
+    let resp = http().get(&url).send().await.ok()?;
+    if !resp.status().is_success() {
+        println!("[data] GET {url} -> {}", resp.status());
+        return None;
+    }
+    let mut v: Value = resp.json().await.ok()?;
+    absolutize_augment_icons(&mut v);
+    Some(v)
+}
+
+/// Rewrite augment `icon` fields from a site-relative path ("/assets/augments/x.png") to an
+/// absolute homeserver URL. Already-absolute URLs are left untouched.
+fn absolutize_augment_icons(v: &mut Value) {
+    if let Some(arr) = v.as_array_mut() {
+        for a in arr.iter_mut() {
+            if let Some(icon) = a.get("icon").and_then(|i| i.as_str()) {
+                if icon.starts_with('/') {
+                    let abs = format!("{DATA_BASE}{icon}");
+                    a["icon"] = Value::String(abs);
+                }
+            }
+        }
+    }
+}
+
+/// The homeserver manifest lists, per champion+mode, ONLY the styles that actually have a build
+/// (empty / "no data" styles are omitted, unlike a build's own `availableStyles`, which is the
+/// full menu). Returns that authoritative `[{param,label}]` list. Cached briefly so rapid hovers
+/// don't refetch the manifest.
+async fn manifest_styles(slug: &str, mode: &str) -> Option<Vec<Value>> {
+    static CACHE: OnceLock<tokio::sync::Mutex<Option<(Instant, Value)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
+    let mut g = cache.lock().await;
+    let fresh = g
+        .as_ref()
+        .map(|(t, _)| t.elapsed() < Duration::from_secs(60))
+        .unwrap_or(false);
+    if !fresh {
+        let url = format!("{DATA_BASE}/manifest.json");
+        if let Ok(resp) = http().get(&url).send().await {
+            if resp.status().is_success() {
+                if let Ok(v) = resp.json::<Value>().await {
+                    *g = Some((Instant::now(), v));
+                }
+            }
+        }
+    }
+    g.as_ref()?
+        .1
+        .pointer(&format!("/champions/{slug}/modes/{mode}/styles"))?
+        .as_array()
+        .cloned()
+}
+
+/// Pull labeled item blocks [(title, [ids])] out of a build JSON's `itemBlocks`.
+/// Arena prismatic items (Anvil-only, ids in the ~44xxxx range) aren't purchasable from the
+/// shop. The LCU item-set endpoint rejects the WHOLE set if it contains such ids, so we drop
+/// them (and the display-only "Prismatic Items" block) before pushing.
+const ARENA_PRISMATIC_ID_FLOOR: i64 = 400_000;
+
+fn build_item_blocks(b: &Value) -> Vec<(String, Vec<i64>)> {
+    b.get("itemBlocks")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|blk| {
+                    let title = blk.get("title")?.as_str()?.to_string();
+                    if title == "Prismatic Items" {
+                        return None; // display-only; not buyable from the shop
+                    }
+                    let ids: Vec<i64> = blk
+                        .get("items")?
+                        .as_array()?
+                        .iter()
+                        .filter_map(|x| x.as_i64())
+                        .filter(|id| *id < ARENA_PRISMATIC_ID_FLOOR)
+                        .collect();
+                    if ids.is_empty() {
+                        return None;
+                    }
+                    Some((title, ids))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+
+/// The local player's LOCKED-IN champion (0 until they actually lock). We intentionally
+/// ignore `championPickIntent` (hover) here so merely hovering never triggers an auto-PUSH.
+fn local_champion_id(session: &Value) -> i64 {
+    local_cell_field(session, "championId")
+}
+
+/// The local player's HOVERED champion (their pick intent before locking), 0 when none.
+/// Used to preview a build in the overlay; it never drives an auto-push.
+fn local_pick_intent(session: &Value) -> i64 {
+    local_cell_field(session, "championPickIntent")
+}
+
+/// Read an integer field from the local player's own cell in `myTeam`.
+fn local_cell_field(session: &Value, field: &str) -> i64 {
+    let cell = session.get("localPlayerCellId").and_then(|v| v.as_i64());
+    if let (Some(cell), Some(team)) = (cell, session.get("myTeam").and_then(|v| v.as_array())) {
+        for p in team {
+            if p.get("cellId").and_then(|v| v.as_i64()) == Some(cell) {
+                return p.get(field).and_then(|v| v.as_i64()).unwrap_or(0);
+            }
+        }
+    }
+    0
+}
+
+
+fn mode_label(mode: &str) -> &'static str {
+    match mode {
+        "arena" => "Arena",
+        "aram" => "ARAM",
+        "urf" => "URF",
+        "mayhem" => "Mayhem",
+        _ => "SR",
+    }
+}
+
+/// Human label for the build's style, for the rune-page / item-set title (e.g. "AP", "On-Hit",
+/// "Recommended"). Resolved from `availableStyles`, falling back to a capitalized param.
+fn style_label(build: &Value) -> String {
+    let param = build.get("style").and_then(|v| v.as_str()).unwrap_or("recommended");
+    if param == "recommended" {
+        return "Recommended".to_string();
+    }
+    build
+        .get("availableStyles")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter().find(|s| s.get("param").and_then(|p| p.as_str()) == Some(param))
+                .and_then(|s| s.get("label").and_then(|l| l.as_str()))
+        })
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| {
+            let mut c = param.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                None => "Recommended".to_string(),
+            }
+        })
+}
+
+/// Push a scraped build into the client: rune page (active), item set (scoped), spells.
+/// Returns `{ runes, items, spells }` flags for what landed (spells only apply in champ select).
+async fn push_build(conn: &lcu::Lcu, build: &Value, champ_id: i64, name: &str, mode: &str, map_id: i64) -> Value {
+    let title = format!("{name} · {} · {}", mode_label(mode), style_label(build));
+    let (mut runes_ok, mut items_ok, mut spells_ok) = (false, false, false);
+
+    if let Some(r) = build.get("runes").filter(|r| !r.is_null()) {
+        let p = r.get("primaryStyleId").and_then(|v| v.as_i64()).unwrap_or(0);
+        let s = r.get("subStyleId").and_then(|v| v.as_i64()).unwrap_or(0);
+        let perks: Vec<i64> = r.get("selectedPerkIds").and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+        if perks.len() == 9 {
+            match conn.push_rune_page(&title, p, s, &perks).await {
+                Ok(_) => { runes_ok = true; println!("[push] runes active: {title}"); }
+                Err(e) => println!("[push] runes FAILED: {e}"),
+            }
+        } else {
+            println!("[push] runes absent in scrape (mode={mode})");
+        }
+    } else {
+        println!("[push] runes absent in scrape (mode={mode})");
+    }
+
+    let blocks = build_item_blocks(build);
+    println!("[push] item blocks: {:?}", blocks.iter().map(|(t, ids)| format!("{t}({})", ids.len())).collect::<Vec<_>>());
+    if let Ok(summ) = conn.current_summoner().await {
+        if let Some(sid) = summ.get("summonerId").and_then(|v| v.as_i64()) {
+            match conn.push_item_set(sid, &title, &[champ_id], &[map_id], &blocks).await {
+                Ok(_) => { items_ok = true; println!("[push] item set: {} blocks (champ={champ_id} map={map_id})", blocks.len()); }
+                Err(e) => println!("[push] item set FAILED: {e}"),
+            }
+            // VERIFY: read the sets back so we can see how the client stored/scoped ours.
+            if let Ok(back) = conn.get(&format!("/lol-item-sets/v1/item-sets/{sid}/sets")).await {
+                if let Some(sets) = back.get("itemSets").and_then(|v| v.as_array()) {
+                    for s in sets {
+                        let t = s.get("title").and_then(|x| x.as_str()).unwrap_or("");
+                        if t.matches(" · ").count() >= 2 {
+                            let nb = s.get("blocks").and_then(|b| b.as_array()).map(|a| a.len()).unwrap_or(0);
+                            println!("[push][verify] '{t}' maps={} champs={} blocks={nb}",
+                                s.get("associatedMaps").map(|v| v.to_string()).unwrap_or_default(),
+                                s.get("associatedChampions").map(|v| v.to_string()).unwrap_or_default());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Summoner spells (champ select only — fails gracefully otherwise).
+    if let (Ok(rd), Some(spells)) = (riotdata::load().await, build.get("summonerSpells").and_then(|v| v.as_array())) {
+        let keys: Vec<i64> = spells.iter()
+            .filter_map(|s| s.as_str()).filter_map(|n| rd.spell_name_to_key.get(n).copied()).collect();
+        if keys.len() == 2 {
+            match conn.set_summoner_spells(keys[0], keys[1]).await {
+                Ok(_) => { spells_ok = true; println!("[push] spells set: {keys:?}"); }
+                Err(e) => println!("[push] spells FAILED: {e}"),
+            }
+        }
+    }
+
+    json!({ "runes": runes_ok, "items": items_ok, "spells": spells_ok })
+}
+
+fn mode_map_id(mode: &str) -> i64 {
+    match mode {
+        "aram" => 12,
+        "arena" => 30,
+        "mayhem" => 21,
+        _ => 11,
+    }
+}
+
+/// Attach a {slug,name,id,icon} champion object to a fetched build. The build's own `champion`
+/// field is an UNRELIABLE slug — the homeserver sometimes embeds a hyphenated variant
+/// ("lee-sin", "wukong") that differs from the path/request slug — so resolve by the slug we
+/// actually requested first, then fall back to the embedded field.
+fn enrich_build(mut b: Value, requested_slug: &str, rd: &RiotData) -> Value {
+    let field_slug = b.get("champion").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let key = rd
+        .resolve_champ_key(requested_slug)
+        .or_else(|| rd.resolve_champ_key(&field_slug));
+    b["champion"] = key.and_then(|k| rd.champ_ref(k)).unwrap_or_else(|| {
+        json!({ "slug": requested_slug, "name": null, "id": 0, "icon": null })
+    });
+    b
+}
+
+/// Watches the client; mirrors live state to the UI and, on champ-select lock, scrapes the
+/// locked champion's build and auto-pushes it.
+async fn orchestrate() {
+    let mut last_phase = String::new();
+    let mut last_pushed: i64 = 0;
+    let mut test_pushed = false; // TEMP: 4 Arena item-set probes, pushed once per champ select
+    // autoApply persists across loop iterations so the UI keeps the "✓ applied" badge.
+    let mut auto = json!({ "status": "idle", "lastChampion": null, "applied": null, "message": null });
+    // Cache the LCU connection so we only run the (expensive) all-process scan in
+    // lcu::discover() when we have NO connection — not on every poll.
+    let mut cached: Option<lcu::Lcu> = None;
+
+    loop {
+        // Poll fast while connected (champ-select responsiveness); back off when the client
+        // is closed so the process scan isn't hammering the CPU.
+        tokio::time::sleep(Duration::from_millis(if cached.is_some() { 700 } else { 2500 })).await;
+
+        if cached.is_none() {
+            cached = lcu::discover().and_then(|l| lcu::Lcu::connect(&l));
+            if cached.is_none() {
+                last_pushed = 0;
+                set_client_state(default_client_state());
+                continue;
+            }
+        }
+        let phase = match cached.as_ref().unwrap().gameflow_phase().await {
+            Ok(p) => p,
+            Err(_) => {
+                // Client likely closed / port rotated — drop the cached conn and rediscover.
+                cached = None;
+                last_pushed = 0;
+                set_client_state(default_client_state());
+                continue;
+            }
+        };
+        let conn = cached.as_ref().unwrap();
+        if phase != last_phase {
+            println!("[orch] phase={phase}");
+            last_phase = phase.clone();
+        }
+
+        let rd = riotdata::load().await.ok();
+
+        // Resolve queue mode + locked/hovered champion while in champ select.
+        let mut queue_mode: Option<String> = None;
+        let mut locked_ref = Value::Null;
+        let mut hovered_ref = Value::Null;
+        let mut champ_id = 0;
+        if phase == "ChampSelect" {
+            if let Ok(session) = conn.champ_select_session().await {
+                champ_id = local_champion_id(&session);
+                let hovered_id = local_pick_intent(&session);
+                if let Some(rd) = rd {
+                    if champ_id != 0 {
+                        locked_ref = rd.champ_ref(champ_id).unwrap_or(Value::Null);
+                    }
+                    // Preview the hovered champ only while nothing is locked yet.
+                    if champ_id == 0 && hovered_id != 0 {
+                        hovered_ref = rd.champ_ref(hovered_id).unwrap_or(Value::Null);
+                    }
+                }
+            }
+            queue_mode = conn.gameflow_session().await.ok()
+                .and_then(|s| s.pointer("/gameData/queue/gameMode").and_then(|m| m.as_str().map(String::from)));
+
+            // TEMP probe: in an Arena champ select, push the 4 test item sets once — no champ
+            // needed, so it works even for random picks.
+            let is_arena = queue_mode.as_deref().map(|m| riotdata::mode_info(m).0) == Some("arena");
+            if is_arena && !test_pushed {
+                test_pushed = true;
+                match push_test_sets(conn).await {
+                    Ok(_) => println!("[orch] pushed 4 Arena test item sets"),
+                    Err(e) => println!("[orch] test set push failed: {e}"),
+                }
+            }
+        } else {
+            last_pushed = 0;
+            test_pushed = false;
+        }
+
+        set_client_state(json!({
+            "connected": true,
+            "phase": phase,
+            "queueMode": queue_mode,
+            "lockedChampion": locked_ref,
+            "hoveredChampion": hovered_ref,
+            "autoApply": auto,
+        }));
+
+        if phase != "ChampSelect" || champ_id == 0 || champ_id == last_pushed {
+            continue; // nothing to push
+        }
+
+        let Some(rd) = rd else { continue; };
+        let Some(slug) = rd.champ_key_to_slug.get(&champ_id).cloned() else { continue; };
+        let name = rd.champ_key_to_name.get(&champ_id).cloned().unwrap_or_else(|| slug.clone());
+        let game_mode = queue_mode.clone().unwrap_or_else(|| "CLASSIC".into());
+        let (mode, map_id) = riotdata::mode_info(&game_mode);
+
+        auto = json!({ "status": "scraping", "lastChampion": locked_ref.clone(), "applied": null,
+            "message": format!("Fetching {name} build…") });
+        set_client_state(json!({ "connected": true, "phase": phase, "queueMode": queue_mode,
+            "lockedChampion": locked_ref, "hoveredChampion": null, "autoApply": auto }));
+
+        println!("[orch] champ-select: {name} ({slug}) mode={mode} — fetching…");
+        let started = Instant::now();
+        match fetch_build(&slug, mode, "recommended").await {
+            Some(build) => {
+                println!("[orch] fetched in {}ms; pushing…", started.elapsed().as_millis());
+                let applied = push_build(&conn, &build, champ_id, &name, mode, map_id).await;
+                last_pushed = champ_id;
+                auto = json!({ "status": "applied", "lastChampion": locked_ref.clone(), "applied": applied,
+                    "message": format!("{name} · {} · Recommended", mode_label(mode)) });
+            }
+            None => {
+                println!("[orch] no build for {slug} ({mode})");
+                auto = json!({ "status": "error", "lastChampion": locked_ref.clone(), "applied": null,
+                    "message": "Build unavailable — retry" });
+            }
+        }
+        set_client_state(json!({ "connected": true, "phase": phase, "queueMode": queue_mode,
+            "lockedChampion": locked_ref, "hoveredChampion": null, "autoApply": auto }));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tauri commands exposed to the Svelte frontend.
+// ---------------------------------------------------------------------------
+
+/// Fetch a build on demand for a champion × mode × style. The homeserver serves one build per
+/// (champion, mode, style); lane/rank/region/patch are accepted for API compatibility but the
+/// homeserver dataset does not split on them, so they're ignored.
+#[tauri::command]
+async fn get_build(
+    champion: String,
+    mode: String,
+    lane: Option<String>,
+    style: Option<String>,
+    rank: Option<String>,
+    region: Option<String>,
+    patch: Option<String>,
+) -> Result<Value, String> {
+    let _ = (lane, rank, region, patch);
+    let rd = riotdata::load().await?;
+    let style = style.unwrap_or_else(|| "recommended".into());
+    let raw = fetch_build(&champion, &mode, &style)
+        .await
+        .ok_or_else(|| format!("no build available for {champion} ({mode} / {style})"))?;
+    let mut build = enrich_build(raw, &champion, rd);
+    // A build's own `availableStyles` is the full menu and can include styles with no data.
+    // The manifest lists only styles that actually have a build, so prefer it when available.
+    if let Some(styles) = manifest_styles(&champion, &mode).await {
+        if !styles.is_empty() {
+            build["availableStyles"] = Value::Array(styles);
+        }
+    }
+    Ok(build)
+}
+
+/// Every champion as {slug,name,id,icon}, sorted by name — for the champion picker.
+#[tauri::command]
+async fn list_champions() -> Result<Vec<Value>, String> {
+    Ok(riotdata::load().await?.champion_list())
+}
+
+/// Snapshot of the live client state (the `client-state` event streams updates).
+#[tauri::command]
+fn get_client_state() -> Value {
+    client_state_cell().lock().map(|g| g.clone()).unwrap_or_else(|_| default_client_state())
+}
+
+/// The Arena augment tier list. Served live from the homeserver (/augments.json) with the
+/// baked-in dataset as an offline fallback.
+#[tauri::command]
+async fn get_augments() -> Result<Value, String> {
+    if let Some(v) = fetch_augments().await {
+        return Ok(v);
+    }
+    println!("[data] augments: homeserver unreachable, using baked fallback");
+    serde_json::from_str(AUGMENTS_JSON).map_err(|e| e.to_string())
+}
+
+/// Aurora's Arena prismatic items (baked-in sample).
+#[tauri::command]
+fn get_prismatic() -> Result<Value, String> {
+    serde_json::from_str(PRISMATIC_JSON).map_err(|e| e.to_string())
+}
+
+/// Push 4 item sets with different scoping (the 2×2 of map × champion) so we can see which
+/// the Arena shop surfaces. Champion-agnostic — works even for random picks. Titles use "|"
+/// (not " · ") so normal auto-pushes don't delete them.
+async fn push_test_sets(conn: &lcu::Lcu) -> Result<(), String> {
+    let rd = riotdata::load().await?;
+    let summ = conn.current_summoner().await?;
+    let sid = summ.get("summonerId").and_then(|v| v.as_i64()).ok_or("no summonerId")?;
+    let vlad = rd.champ_slug_to_key.get("vladimir").copied().unwrap_or(8);
+
+    let block = |items: &[i64]| {
+        json!({ "type": "Test",
+            "items": items.iter().map(|id| json!({ "id": id.to_string(), "count": 1 })).collect::<Vec<_>>() })
+    };
+    let mk = |title: &str, maps: Vec<i64>, champs: Vec<i64>, items: &[i64]| {
+        json!({ "title": title, "type": "custom", "map": "any", "mode": "any",
+            "sortrank": 0, "startedFrom": "blank",
+            "associatedMaps": maps, "associatedChampions": champs, "blocks": [block(items)] })
+    };
+
+    let sets = vec![
+        mk("LANTERN TEST A | no map | no champ", vec![], vec![], &[3031, 3087, 1038]),
+        mk("LANTERN TEST B | Arena map(30) | no champ", vec![30], vec![], &[3089, 3157, 4645]),
+        mk("LANTERN TEST C | Arena map(30) | Vladimir", vec![30], vec![vlad], &[3072, 6673, 3153]),
+        mk("LANTERN TEST D | no map | Vladimir", vec![], vec![vlad], &[6672, 3046, 3026]),
+    ];
+    conn.replace_prefixed_sets(sid, "LANTERN TEST", sets).await?;
+    println!("[debug] pushed 4 test item sets (A/B/C/D) for summoner {sid}");
+    Ok(())
+}
+
+/// Manual trigger for the 4 test sets (kept as a button too).
+#[tauri::command]
+async fn debug_push_test_sets() -> Result<String, String> {
+    let lock = lcu::discover().ok_or("League client is not running")?;
+    let conn = lcu::Lcu::connect(&lock).ok_or("could not connect to the League client")?;
+    push_test_sets(&conn).await?;
+    Ok("Pushed 4 test sets (A/B/C/D). Open the Arena shop → Item Sets and note which appear (C & D only show on Vladimir).".into())
+}
+
+/// Bring the main companion window to the foreground (used by the overlay's "Open" action).
+#[tauri::command]
+fn show_main_window() {
+    if let Some(app) = APP.get() {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+    }
+}
+
+/// Manually push a (already-scraped) build into the running client.
+#[tauri::command]
+async fn apply_build(build: Value, mode: String) -> Result<Value, String> {
+    let lock = lcu::discover().ok_or("League client is not running")?;
+    let conn = lcu::Lcu::connect(&lock).ok_or("could not connect to the League client")?;
+    let champ_id = build.pointer("/champion/id").and_then(|v| v.as_i64()).unwrap_or(0);
+    let name = build.pointer("/champion/name").and_then(|v| v.as_str()).unwrap_or("Build").to_string();
+    let map_id = mode_map_id(&mode);
+    Ok(push_build(&conn, &build, champ_id, &name, &mode, map_id).await)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            get_build,
+            list_champions,
+            get_client_state,
+            get_augments,
+            get_prismatic,
+            apply_build,
+            debug_push_test_sets,
+            show_main_window,
+            overlay::overlay_set_hit_rects,
+        ])
+        .setup(|app| {
+            let _ = APP.set(app.handle().clone());
+            tauri::async_runtime::spawn(orchestrate());
+
+            #[cfg(desktop)]
+            {
+                // Docked client overlay: a single transparent always-on-top webview that the
+                // tracker keeps positioned over the League client (and hidden when it isn't
+                // the active window).
+                match overlay::open_overlay(app.handle()) {
+                    Ok(_) => overlay::start_tracker(app.handle().clone()),
+                    Err(e) => eprintln!("[overlay] failed to create overlay webview: {e}"),
+                }
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

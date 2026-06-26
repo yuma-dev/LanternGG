@@ -1,0 +1,15 @@
+# scratch / derived artifacts
+scan/
+full/
+probe/
+ocrprobe/
+survey/
+raw/
+.work/
+.viz/
+.viz-cache.json
+detection_overlay.mp4
+detection_overlay_meta.mp4
+cdragon_arena.json
+scan_contact.jpg
+last-run.json

@@ -1,0 +1,5 @@
+{ "screen": "replace-2card", "layout": "2card",
+  "cards": [
+    { "name": null,           "rarity": "gold",   "kind": "action", "note": "Replace Augment button-card" },
+    { "name": "Heavy Hitter", "rarity": "silver", "kind": "augment" }
+  ] }

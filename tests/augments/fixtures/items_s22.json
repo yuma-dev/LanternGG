@@ -1,0 +1,6 @@
+{ "screen": "prismatic-items", "layout": "3card",
+  "cards": [
+    { "name": "Puppeteer",       "rarity": "prismatic", "kind": "item" },
+    { "name": "Night Harvester", "rarity": "prismatic", "kind": "item" },
+    { "name": "Mirage Blade",    "rarity": "prismatic", "kind": "item" }
+  ] }

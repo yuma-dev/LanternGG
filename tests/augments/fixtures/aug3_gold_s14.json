@@ -1,0 +1,6 @@
+{ "screen": "augment-3card", "layout": "3card",
+  "cards": [
+    { "name": "Thread the Needle", "rarity": "gold", "kind": "augment" },
+    { "name": "Stats on Stats!",   "rarity": "gold", "kind": "augment" },
+    { "name": "Demon's Dance",      "rarity": "gold", "kind": "augment" }
+  ] }

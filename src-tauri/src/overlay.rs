@@ -1,0 +1,374 @@
+//! Docked client / in-game overlay.
+//!
+//! A SINGLE transparent, always-on-top, no-activate webview window that docks to the League
+//! client. One webview (not several) keeps it lean — the cost we fought to get idle CPU down.
+//!
+//! A background thread (Win32) tracks the client window: it positions the overlay over the
+//! client, shows it only while the client is the active window, and emits the client geometry
+//! to the page so it can lay out its cards. Because a transparent window still eats clicks, the
+//! same thread polls the cursor and toggles click-through (`set_ignore_cursor_events`) so the
+//! window is interactive ONLY while the cursor is over one of the page's cards — every gap
+//! passes clicks straight through to the client. No second webview, no per-pixel region.
+
+use serde_json::json;
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+
+pub const OVERLAY_LABEL: &str = "overlay";
+
+// Logical-pixel margins the overlay adds around the client rect: room for the logo that
+// straddles the top-left corner and the modules that sit off the right edge.
+const M_LEFT: f64 = 90.0;
+const M_TOP: f64 = 90.0;
+const M_RIGHT: f64 = 460.0;
+const M_BOTTOM: f64 = 60.0;
+
+/// Interactive card rectangles (logical CSS px within the overlay) reported by the page.
+/// The cursor poll uses these to decide when the window should be click-through.
+fn hit_rects() -> &'static Mutex<Vec<[f64; 4]>> {
+    static C: OnceLock<Mutex<Vec<[f64; 4]>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// The page calls this whenever its cards move/resize, passing [x,y,w,h] in CSS px.
+#[tauri::command]
+pub fn overlay_set_hit_rects(rects: Vec<[f64; 4]>) {
+    if let Ok(mut g) = hit_rects().lock() {
+        *g = rects;
+    }
+}
+
+/// Create the overlay window (hidden until the tracker shows it over the client).
+pub fn open_overlay(app: &AppHandle) -> tauri::Result<()> {
+    if app.get_webview_window(OVERLAY_LABEL).is_some() {
+        return Ok(());
+    }
+    let win = WebviewWindowBuilder::new(app, OVERLAY_LABEL, WebviewUrl::App("overlay".into()))
+        .title("LanternGG Overlay")
+        .inner_size(600.0, 400.0)
+        .position(-10000.0, -10000.0) // parked offscreen until first placement
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        .build()?;
+    let _ = win.set_ignore_cursor_events(true); // start click-through
+    #[cfg(windows)]
+    set_overlay_exstyle(&win);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn set_overlay_exstyle(win: &tauri::WebviewWindow) {
+    // WS_EX_NOACTIVATE: clicking a card never steals focus from the client (so it stays the
+    // foreground window). WS_EX_TOOLWINDOW: never appears in the alt-tab list.
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    };
+    if let Ok(hwnd) = win.hwnd() {
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let ex = ex | (WS_EX_NOACTIVATE.0 as isize) | (WS_EX_TOOLWINDOW.0 as isize);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn start_tracker(_app: AppHandle) {}
+
+#[cfg(windows)]
+pub fn start_tracker(app: AppHandle) {
+    std::thread::spawn(move || tracker_loop(app));
+}
+
+#[cfg(windows)]
+fn tracker_loop(app: AppHandle) {
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindow,
+        IsWindowVisible,
+    };
+
+    let mut client: Option<HWND> = None;
+    let mut client_pids: HashSet<u32> = HashSet::new();
+    let mut last_rescan = Instant::now() - Duration::from_secs(10);
+    let mut last_pid_refresh = Instant::now() - Duration::from_secs(10);
+
+    let mut shown = false;
+    let mut ignoring = true; // current click-through state
+    let mut last_geom: Option<(i32, i32, i32, i32)> = None;
+    let mut tick: u64 = 0;
+
+    // Our own window handles (for the foreground test — clicking a card must not hide us).
+    let mut self_hwnds: Vec<isize> = Vec::new();
+    for label in [OVERLAY_LABEL, "main"] {
+        if let Some(w) = app.get_webview_window(label) {
+            if let Ok(h) = w.hwnd() {
+                self_hwnds.push(h.0 as isize);
+            }
+        }
+    }
+
+    loop {
+        tick = tick.wrapping_add(1);
+        let active_fast = shown; // poll fast (cursor) only while visible
+        std::thread::sleep(Duration::from_millis(if active_fast { 16 } else { 250 }));
+
+        let overlay = match app.get_webview_window(OVERLAY_LABEL) {
+            Some(w) => w,
+            None => continue,
+        };
+
+        // Keep the League PID set fresh so the by-process foreground test below stays correct
+        // even when the client recreates or restarts its windows. Only while hidden (idle 250ms
+        // loop) so we never add a process scan to the in-game fast path.
+        if !shown && (client_pids.is_empty() || last_pid_refresh.elapsed() > Duration::from_secs(2))
+        {
+            client_pids = pids_for(&["LeagueClientUx"]);
+            last_pid_refresh = Instant::now();
+        }
+
+        // --- 1. Make sure we have a live client window to position over ---
+        let valid = client
+            .map(|h| unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() })
+            .unwrap_or(false);
+        if !valid {
+            client = None;
+            if last_rescan.elapsed() > Duration::from_millis(1000) {
+                last_rescan = Instant::now();
+                client = find_window_for_pids(&client_pids);
+                if let Some(h) = client {
+                    println!("[overlay] found client window {:?} (pids={:?})", h.0, client_pids);
+                }
+            }
+        }
+
+        let Some(chwnd) = client else {
+            if shown {
+                let _ = overlay.hide();
+                shown = false;
+                let _ = app.emit("overlay-target", json!({ "present": false }));
+            }
+            continue;
+        };
+
+        // --- 2. Client geometry + foreground ---
+        let mut r = RECT::default();
+        if unsafe { GetWindowRect(chwnd, &mut r) }.is_err() {
+            client = None;
+            continue;
+        }
+        let (cl, ct, cw, ch) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
+        if cw < 200 || ch < 200 {
+            // minimized / collapsed
+            if shown {
+                let _ = overlay.hide();
+                shown = false;
+                let _ = app.emit("overlay-target", json!({ "present": false }));
+            }
+            continue;
+        }
+
+        // "Active" = the focused window belongs to the League client (ANY of its processes — the
+        // LeagueClientUx frame and its CEF render windows all share the PID set) or to us.
+        // Matching by PID rather than the single tracked handle is what lets the overlay reappear
+        // every time you tab back into the client, even when the focused window isn't the exact
+        // top-level handle we latched onto for positioning.
+        let fgw = unsafe { GetForegroundWindow() };
+        let fg_pid = unsafe {
+            let mut p = 0u32;
+            GetWindowThreadProcessId(fgw, Some(&mut p));
+            p
+        };
+        let active = (fg_pid != 0 && client_pids.contains(&fg_pid))
+            || self_hwnds.contains(&(fgw.0 as isize));
+
+        // Work area (screen minus taskbar) of the monitor the client sits on, so the page can
+        // keep its modules on-screen.
+        let work = monitor_work_area(chwnd).unwrap_or(r);
+
+        let scale = overlay.scale_factor().unwrap_or(1.0);
+        let (ml, mt) = ((M_LEFT * scale) as i32, (M_TOP * scale) as i32);
+        let (mr, mb) = ((M_RIGHT * scale) as i32, (M_BOTTOM * scale) as i32);
+        let ox = cl - ml;
+        let oy = ct - mt;
+        let ow = cw + ml + mr;
+        let oh = ch + mt + mb;
+
+        // --- 3. Position + visibility ---
+        let geom = (ox, oy, ow, oh);
+        if last_geom != Some(geom) {
+            let _ = overlay.set_position(PhysicalPosition::new(ox, oy));
+            let _ = overlay.set_size(PhysicalSize::new(ow.max(1) as u32, oh.max(1) as u32));
+            last_geom = Some(geom);
+        }
+
+        if active {
+            // Re-show if we think it's shown but the OS actually hid it, and periodically
+            // re-assert topmost so a focus / Z-order shuffle can never bury it behind the client.
+            let os_visible = overlay
+                .hwnd()
+                .map(|h| unsafe { IsWindowVisible(h).as_bool() })
+                .unwrap_or(false);
+            if !shown || !os_visible {
+                let _ = overlay.show();
+                let _ = overlay.set_always_on_top(true);
+                if shown {
+                    println!("[overlay] re-shown (OS had hidden it)");
+                } else {
+                    println!("[overlay] shown over client {cw}x{ch} @ ({cl},{ct})");
+                }
+                shown = true;
+            } else if tick % 64 == 0 {
+                let _ = overlay.set_always_on_top(true);
+            }
+        } else if shown {
+            let _ = overlay.hide();
+            shown = false;
+            println!("[overlay] hidden (client not active)");
+        }
+
+        // Tell the page where the client sits inside the overlay (logical px).
+        if tick % 4 == 0 || last_geom == Some(geom) {
+            let _ = app.emit(
+                "overlay-target",
+                json!({
+                    "present": true,
+                    "active": active,
+                    "marginLeft": M_LEFT,
+                    "marginTop": M_TOP,
+                    "clientW": cw as f64 / scale,
+                    "clientH": ch as f64 / scale,
+                    "overlayW": ow as f64 / scale,
+                    "overlayH": oh as f64 / scale,
+                    // monitor work area, in overlay-local CSS px (origin = overlay top-left)
+                    "monLeft": (work.left - ox) as f64 / scale,
+                    "monTop": (work.top - oy) as f64 / scale,
+                    "monRight": (work.right - ox) as f64 / scale,
+                    "monBottom": (work.bottom - oy) as f64 / scale,
+                }),
+            );
+        }
+
+        if !shown {
+            continue;
+        }
+
+        // --- 4. Click-through toggle from cursor position vs the page's card rects ---
+        let mut p = POINT::default();
+        let inside = if unsafe { GetCursorPos(&mut p) }.is_ok() {
+            let rects = hit_rects().lock().map(|g| g.clone()).unwrap_or_default();
+            rects.iter().any(|[x, y, w, h]| {
+                let rx = ox as f64 + x * scale;
+                let ry = oy as f64 + y * scale;
+                (p.x as f64) >= rx
+                    && (p.x as f64) < rx + w * scale
+                    && (p.y as f64) >= ry
+                    && (p.y as f64) < ry + h * scale
+            })
+        } else {
+            false
+        };
+        // interactive over a card, click-through everywhere else
+        if inside == ignoring {
+            let _ = overlay.set_ignore_cursor_events(!inside);
+            ignoring = !inside;
+        }
+    }
+}
+
+/// Work area (screen minus taskbar) of the monitor that `hwnd` is on.
+#[cfg(windows)]
+fn monitor_work_area(hwnd: windows::Win32::Foundation::HWND) -> Option<windows::Win32::Foundation::RECT> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    unsafe {
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(mon, &mut mi).as_bool() {
+            Some(mi.rcWork)
+        } else {
+            None
+        }
+    }
+}
+
+/// PIDs of running processes whose name contains any of `names`.
+#[cfg(windows)]
+fn pids_for(names: &[&str]) -> HashSet<u32> {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let mut out = HashSet::new();
+    for proc in sys.processes().values() {
+        let n = proc.name().to_string_lossy();
+        if names.iter().any(|want| n.contains(want)) {
+            out.insert(proc.pid().as_u32());
+        }
+    }
+    out
+}
+
+/// First visible, reasonably-sized top-level window owned by one of `pids`.
+#[cfg(windows)]
+fn find_window_for_pids(pids: &HashSet<u32>) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    struct Ctx {
+        pids: *const HashSet<u32>,
+        found: isize,
+        best_area: i64,
+    }
+    if pids.is_empty() {
+        return None;
+    }
+    let mut ctx = Ctx { pids, found: 0, best_area: 0 };
+
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+        let ctx = &mut *(lparam.0 as *mut Ctx);
+        if !IsWindowVisible(hwnd).as_bool() {
+            return true.into();
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if (*ctx.pids).contains(&pid) {
+            let mut r = RECT::default();
+            if GetWindowRect(hwnd, &mut r).is_ok() {
+                let (w, h) = (r.right - r.left, r.bottom - r.top);
+                // Keep the LARGEST qualifying window — the League client has several top-level
+                // windows (CEF helpers, tooltips); the main client is the biggest, so picking by
+                // area avoids latching onto a small secondary window.
+                if w > 300 && h > 300 {
+                    let area = w as i64 * h as i64;
+                    if area > ctx.best_area {
+                        ctx.best_area = area;
+                        ctx.found = hwnd.0 as isize;
+                    }
+                }
+            }
+        }
+        true.into() // keep enumerating to find the largest
+    }
+
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
+    }
+    if ctx.found != 0 {
+        Some(HWND(ctx.found as *mut core::ffi::c_void))
+    } else {
+        None
+    }
+}

@@ -1,0 +1,124 @@
+:root {
+  /* surfaces */
+  --bg: #07090b;
+  --window: #0a0d11;
+  --titlebar: #0c0f14;
+  --card: #0e1218;
+  --card-2: #0b0e13;
+  --inset: #0c1014;
+
+  /* lines */
+  --line: #161b22;
+  --line-2: #1a212a;
+  --line-3: #1d2730;
+
+  /* text */
+  --text: #eef1f5;
+  --text-2: #aeb6c2;
+  --text-3: #8a93a0;
+  --muted: #7d8694;
+  --faint: #6b7380;
+  --dim: #4b525d;
+
+  /* accents */
+  --green: #1fd187;
+  --red: #f0616b;
+  --blue: #5b9dff;
+  --tier-blue: #7fb0ff;
+  --gold: #e6b450;
+  --gold-2: #b9974e;
+  --prismatic: #b98cff;
+
+  /* ability colors */
+  --q: #f0616b;
+  --w: #46c7d3;
+  --e: #5b9dff;
+  --r: #e8b84d;
+
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Hanken Grotesk", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+img {
+  display: block;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+input {
+  font-family: inherit;
+  outline: none;
+}
+input::placeholder {
+  color: #5b636f;
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-thumb {
+  background: #222932;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2c3540;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fadein {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tabnum {
+  font-variant-numeric: tabular-nums;
+}
+.mono {
+  font-family: var(--mono);
+}

@@ -1,0 +1,315 @@
+{
+ "champion": "aurora",
+ "mode": "arena",
+ "prismaticItems": {
+  "Best Prismatic Items": [
+   {
+    "id": 447108,
+    "name": "Runecarver",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447108.png"
+   },
+   {
+    "id": 447113,
+    "name": "Detonation Orb",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447113.png"
+   },
+   {
+    "id": 444636,
+    "name": "Night Harvester",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/444636.png"
+   },
+   {
+    "id": 447118,
+    "name": "Pyromancer's Cloak",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447118.png"
+   },
+   {
+    "id": 446656,
+    "name": "Everfrost",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/446656.png"
+   },
+   {
+    "id": 447104,
+    "name": "Innervating Locket",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447104.png"
+   },
+   {
+    "id": 444637,
+    "name": "Demonic Embrace",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/444637.png"
+   },
+   {
+    "id": 447106,
+    "name": "Dragonheart",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447106.png"
+   },
+   {
+    "id": 444644,
+    "name": "Crown of the Shattered Queen",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/444644.png"
+   },
+   {
+    "id": 443056,
+    "name": "Demon King's Crown",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443056.png"
+   },
+   {
+    "id": 447112,
+    "name": "Flesheater",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447112.png"
+   },
+   {
+    "id": 447102,
+    "name": "Reality Fracture",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447102.png"
+   },
+   {
+    "id": 443060,
+    "name": "Sword of the Divine",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443060.png"
+   }
+  ],
+  "Prismatic Items": [
+   {
+    "id": 447108,
+    "name": "Runecarver",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447108.png"
+   },
+   {
+    "id": 447113,
+    "name": "Detonation Orb",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447113.png"
+   },
+   {
+    "id": 444636,
+    "name": "Night Harvester",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/444636.png"
+   },
+   {
+    "id": 447118,
+    "name": "Pyromancer's Cloak",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447118.png"
+   },
+   {
+    "id": 446656,
+    "name": "Everfrost",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/446656.png"
+   },
+   {
+    "id": 447104,
+    "name": "Innervating Locket",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447104.png"
+   },
+   {
+    "id": 444637,
+    "name": "Demonic Embrace",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/444637.png"
+   },
+   {
+    "id": 447106,
+    "name": "Dragonheart",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447106.png"
+   },
+   {
+    "id": 444644,
+    "name": "Crown of the Shattered Queen",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/444644.png"
+   },
+   {
+    "id": 443056,
+    "name": "Demon King's Crown",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443056.png"
+   },
+   {
+    "id": 447112,
+    "name": "Flesheater",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447112.png"
+   },
+   {
+    "id": 447102,
+    "name": "Reality Fracture",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447102.png"
+   },
+   {
+    "id": 443060,
+    "name": "Sword of the Divine",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443060.png"
+   },
+   {
+    "id": 443062,
+    "name": "Sanguine Gift",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443062.png"
+   },
+   {
+    "id": 447115,
+    "name": "Regicide",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447115.png"
+   },
+   {
+    "id": 447116,
+    "name": "Kinkou Jitte",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447116.png"
+   },
+   {
+    "id": 443061,
+    "name": "Force Of Entropy",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443061.png"
+   },
+   {
+    "id": 447110,
+    "name": "Moonflair Spellblade",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447110.png"
+   },
+   {
+    "id": 446691,
+    "name": "Duskblade of Draktharr",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/446691.png"
+   },
+   {
+    "id": 443059,
+    "name": "Cloak of Starry Night",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443059.png"
+   },
+   {
+    "id": 447121,
+    "name": "Twilight's Edge",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447121.png"
+   },
+   {
+    "id": 447119,
+    "name": "Lightning Rod",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447119.png"
+   },
+   {
+    "id": 443058,
+    "name": "Shield of Molten Stone",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443058.png"
+   },
+   {
+    "id": 443064,
+    "name": "Talisman Of Ascension",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443064.png"
+   },
+   {
+    "id": 447105,
+    "name": "Empyrean Promise",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447105.png"
+   },
+   {
+    "id": 447107,
+    "name": "Decapitator",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447107.png"
+   },
+   {
+    "id": 226693,
+    "name": "Prowler's Claw",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/226693.png"
+   },
+   {
+    "id": 447120,
+    "name": "Diamond-Tipped Spear",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447120.png"
+   },
+   {
+    "id": 443081,
+    "name": "Hexbolt Companion",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443081.png"
+   },
+   {
+    "id": 447103,
+    "name": "Hemomancer's Helm",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447103.png"
+   },
+   {
+    "id": 447114,
+    "name": "Reverberation",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447114.png"
+   },
+   {
+    "id": 443055,
+    "name": "Fulmination",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443055.png"
+   },
+   {
+    "id": 443090,
+    "name": "Reaper's Toll",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443090.png"
+   },
+   {
+    "id": 443079,
+    "name": "Turbo Chemtank",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443079.png"
+   },
+   {
+    "id": 443069,
+    "name": "Hamstringer",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443069.png"
+   },
+   {
+    "id": 446671,
+    "name": "Galeforce",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/446671.png"
+   },
+   {
+    "id": 443193,
+    "name": "Gargoyle Stoneplate",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443193.png"
+   },
+   {
+    "id": 447100,
+    "name": "Mirage Blade",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447100.png"
+   },
+   {
+    "id": 443054,
+    "name": "Darksteel Talons",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443054.png"
+   },
+   {
+    "id": 443063,
+    "name": "Eleisa's Miracle",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443063.png"
+   },
+   {
+    "id": 446667,
+    "name": "Radiant Virtue",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/446667.png"
+   },
+   {
+    "id": 443083,
+    "name": "Warmog's Armor",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/443083.png"
+   },
+   {
+    "id": 447123,
+    "name": "Puppeteer",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447123.png"
+   },
+   {
+    "id": 447101,
+    "name": "Gambler's Blade",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447101.png"
+   },
+   {
+    "id": 447109,
+    "name": "Cruelty",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447109.png"
+   },
+   {
+    "id": 447122,
+    "name": "Black Hole Gauntlet",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/447122.png"
+   },
+   {
+    "id": 226630,
+    "name": "Goredrinker",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/226630.png"
+   },
+   {
+    "id": 446632,
+    "name": "Divine Sunderer",
+    "icon": "https://ddragon.leagueoflegends.com/cdn/16.13.1/img/item/446632.png"
+   }
+  ]
+ }
+}

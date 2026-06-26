@@ -1,0 +1,69 @@
+// Typed wrappers around the Tauri command + event bridge.
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { Build, ChampRef, ClientState, Mode } from "./types";
+
+export interface BuildQuery {
+  champion: string;
+  mode: Mode;
+  lane?: string | null;
+  style?: string | null;
+  rank?: string | null;
+  region?: string | null;
+  patch?: string | null;
+}
+
+export const getBuild = (q: BuildQuery) => invoke<Build>("get_build", { ...q });
+
+export const listChampions = () => invoke<ChampRef[]>("list_champions");
+
+export const getClientState = () => invoke<ClientState>("get_client_state");
+
+export const getAugments = () => invoke<any[]>("get_augments");
+
+export const getPrismatic = () => invoke<any>("get_prismatic");
+
+export const applyBuild = (build: Build, mode: Mode) =>
+  invoke<{ runes: boolean; items: boolean; spells: boolean }>("apply_build", { build, mode });
+
+// Debug: push 3 differently-scoped item sets to probe Arena shop visibility.
+export const debugPushTestSets = () => invoke<string>("debug_push_test_sets");
+
+export function onClientState(cb: (s: ClientState) => void): Promise<UnlistenFn> {
+  return listen<ClientState>("client-state", (e) => cb(e.payload));
+}
+
+// ----- Docked overlay -----
+export interface OverlayTarget {
+  present: boolean;
+  active?: boolean;
+  marginLeft?: number; // client top-left X within the overlay (CSS px)
+  marginTop?: number; // client top-left Y within the overlay (CSS px)
+  clientW?: number;
+  clientH?: number;
+  overlayW?: number;
+  overlayH?: number;
+  // monitor work area in overlay-local CSS px (so the page can stay on-screen)
+  monLeft?: number;
+  monTop?: number;
+  monRight?: number;
+  monBottom?: number;
+}
+
+export function onOverlayTarget(cb: (t: OverlayTarget) => void): Promise<UnlistenFn> {
+  return listen<OverlayTarget>("overlay-target", (e) => cb(e.payload));
+}
+
+// Report the overlay's interactive card rects (CSS px) so Rust can toggle click-through.
+export const setOverlayHitRects = (rects: [number, number, number, number][]) =>
+  invoke("overlay_set_hit_rects", { rects });
+
+// Bring the main companion window forward.
+export const showMainWindow = () => invoke("show_main_window");
+
+// ----- Custom window controls (decorations are off) -----
+export const win = getCurrentWindow();
+export const minimizeWindow = () => win.minimize();
+export const toggleMaximize = () => win.toggleMaximize();
+export const closeWindow = () => win.close();

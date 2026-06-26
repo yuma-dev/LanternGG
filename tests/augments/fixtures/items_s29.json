@@ -1,0 +1,6 @@
+{ "screen": "prismatic-items", "layout": "3card",
+  "cards": [
+    { "name": "Force Of Entropy",    "rarity": "prismatic", "kind": "item" },
+    { "name": "Night Harvester",     "rarity": "prismatic", "kind": "item" },
+    { "name": "Moonflair Spellblade","rarity": "prismatic", "kind": "item" }
+  ] }
