@@ -19,13 +19,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const VK_TAB: u32 = 0x09;
 const VK_SCAN: u32 = 0x77; // F8 — one-shot augment scan
 
-static TAB_DOWN: AtomicBool = AtomicBool::new(false);
 static SCAN_REQ: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 
-/// Is Tab currently held? (hold-to-interact)
+/// Is Tab currently physically held? Polls the real-time key state rather than tracking
+/// key-down/up edges — a low-level hook can miss the key-up when a click changes focus, which
+/// would leave an edge-tracked flag stuck "held" (the overlay then never hides).
 pub fn tab_down() -> bool {
-    TAB_DOWN.load(Ordering::Relaxed)
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    unsafe { (GetAsyncKeyState(VK_TAB as i32) as u16 & 0x8000) != 0 }
 }
 
 /// Consume a pending scan request (true once per F8 press).
@@ -50,22 +52,15 @@ unsafe fn run() {
 
     unsafe extern "system" fn proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         use windows::Win32::UI::WindowsAndMessaging::{
-            CallNextHookEx, HC_ACTION, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
-            WM_SYSKEYUP,
+            CallNextHookEx, HC_ACTION, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN,
         };
         if code == HC_ACTION as i32 {
             let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-            let vk = kb.vkCode;
             let msg = wparam.0 as u32;
             let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
-            if vk == VK_TAB {
-                if down {
-                    TAB_DOWN.store(true, Ordering::Relaxed);
-                } else if up {
-                    TAB_DOWN.store(false, Ordering::Relaxed);
-                }
-            } else if vk == VK_SCAN && down {
+            // Tab (hold-to-interact) is read via GetAsyncKeyState; the hook only watches the
+            // F8 scan key. It never consumes a key, so the in-game scoreboard still gets Tab.
+            if kb.vkCode == VK_SCAN && down {
                 SCAN_REQ.store(true, Ordering::Relaxed);
             }
         }
