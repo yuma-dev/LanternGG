@@ -3,6 +3,8 @@ pub mod augment_cv;
 pub mod augment_ocr;
 #[cfg(windows)]
 mod capture;
+#[cfg(windows)]
+mod hotkeys;
 mod lcu;
 mod liveclient;
 mod overlay;

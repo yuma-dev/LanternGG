@@ -2,7 +2,16 @@
   import { onMount, tick } from "svelte";
   import { app } from "$lib/state.svelte";
   import { ensureLol, lol } from "$lib/lol.svelte";
-  import { onOverlayTarget, setOverlayHitRects, showMainWindow, type OverlayTarget } from "$lib/tauri";
+  import {
+    onOverlayTarget,
+    onOverlayInteract,
+    onOverlayScanRequest,
+    scanAugments,
+    setOverlayHitRects,
+    showMainWindow,
+    type OverlayTarget,
+    type AugmentScan,
+  } from "$lib/tauri";
   import { tierColor, ABILITY_COLOR, RARITY_ACCENT } from "$lib/ui";
   import { augmentIcon } from "$lib/config";
   import BuildView from "$lib/components/BuildView.svelte";
@@ -13,6 +22,40 @@
   let showModules = $state(true);
   let panelOpen = $state(false); // summoned full build panel
   let opacity = $state(1);
+
+  // ---- In-game overlay state ----
+  const context = $derived(geo.context ?? "client");
+  let tabHeld = $state(false); // hold-to-interact (in-game)
+  let scan = $state<AugmentScan | null>(null);
+  let scanning = $state(false);
+  let scanErr = $state<string | null>(null);
+  // Pinned modules stay visible without Tab; clicks still pass through unless Tab is held.
+  let pinnedAugments = $state(true);
+
+  async function runScan() {
+    if (scanning) return;
+    scanning = true;
+    scanErr = null;
+    try {
+      scan = await scanAugments();
+      if (!scan.present) scanErr = "No augment screen detected.";
+    } catch (e) {
+      scanErr = String(e);
+    } finally {
+      scanning = false;
+    }
+  }
+
+  // Map a scanned card rect (client physical px) into overlay CSS px. In game the overlay
+  // covers the client exactly (margins 0), so we only rescale physical→CSS by the DPI ratio.
+  const scanScale = $derived(
+    scan?.clientW && geo.clientW ? geo.clientW / scan.clientW : 1,
+  );
+  function chipStyle(r: { x: number; y: number; w: number; h: number }): string {
+    const ml = geo.marginLeft ?? 0;
+    const mt = geo.marginTop ?? 0;
+    return `left:${ml + r.x * scanScale}px; top:${mt + r.y * scanScale}px; width:${r.w * scanScale}px; height:${r.h * scanScale}px;`;
+  }
 
   // ---- Geometry (CSS px within the overlay) ----
   const PANELW = 432;
@@ -94,10 +137,11 @@
   });
 
   // ---- Hit regions (Rust toggles click-through only over these) ----
-  let logoEl: HTMLElement;
+  let logoEl = $state<HTMLElement>();
   let optionsEl = $state<HTMLElement>();
   let railEl = $state<HTMLElement>();
   let panelEl = $state<HTMLElement>();
+  let gameEl = $state<HTMLElement>();
   async function reportHitRects() {
     await tick();
     requestAnimationFrame(() => {
@@ -107,16 +151,22 @@
         const r = el.getBoundingClientRect();
         if (r.width && r.height) rects.push([r.left, r.top, r.width, r.height]);
       };
-      push(logoEl);
-      if (optionsOpen) push(optionsEl);
-      if (panelOpen) push(panelEl);
-      // Per-card (cards are content-sized now) so the gaps between them stay click-through.
-      if (showModules && railEl) railEl.querySelectorAll(".card").forEach(push);
+      if (context === "game") {
+        // In-game: interactive ONLY while Tab is held (clicks pass through otherwise, even
+        // over pinned modules). When held, every visible game-overlay card is clickable.
+        if (tabHeld && gameEl) gameEl.querySelectorAll(".hit").forEach(push);
+      } else {
+        push(logoEl);
+        if (optionsOpen) push(optionsEl);
+        if (panelOpen) push(panelEl);
+        // Per-card (cards are content-sized now) so the gaps between them stay click-through.
+        if (showModules && railEl) railEl.querySelectorAll(".card").forEach(push);
+      }
       setOverlayHitRects(rects);
     });
   }
   $effect(() => {
-    void [railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
+    void [context, tabHeld, scan, scanErr, scanning, pinnedAugments, railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
     reportHitRects();
   });
 
@@ -126,11 +176,59 @@
     app.init();
     const unsubs: Array<() => void> = [];
     onOverlayTarget((t) => (geo = t)).then((u) => unsubs.push(u));
+    onOverlayInteract((a) => (tabHeld = a)).then((u) => unsubs.push(u));
+    onOverlayScanRequest(() => runScan()).then((u) => unsubs.push(u));
     return () => unsubs.forEach((u) => u());
   });
 </script>
 
 <div class="stage" style="opacity:{opacity}">
+  {#if context === "game"}
+    <!-- ============ In-game overlay (CV augment helper) ============ -->
+    <div class="game" bind:this={gameEl}>
+      <!-- Augment chips anchored over each detected card -->
+      {#if scan?.present && scan.cards}
+        {#each scan.cards as c (c.slot)}
+          {@const m = c.match}
+          <div
+            class="aug-chip"
+            class:hit={pinnedAugments || tabHeld}
+            class:dim={!(pinnedAugments || tabHeld)}
+            style="{chipStyle(c.cardRect)} --rar:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}"
+          >
+            <div class="chip-head">
+              {#if m?.slug}<img class="chip-icon" src={augIcon(m.slug)} alt={m.name} />{/if}
+              <div class="chip-name">
+                <b>{m?.name ?? "—"}</b>
+                <span class="chip-meta">
+                  <i class="rar" style="color:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}">{c.rarity}</i>
+                  {#if m?.tier}<i class="tier" style="color:{tierColor(m.tier)}">{m.tier}</i>{/if}
+                </span>
+              </div>
+            </div>
+            {#if (pinnedAugments || tabHeld) && m?.desc}<div class="chip-desc">{m.desc}</div>{/if}
+          </div>
+        {/each}
+      {/if}
+
+      <!-- Status / control bar (top-center) -->
+      <div class="g-bar hit" class:held={tabHeld}>
+        <img class="g-logo" src="/lantern.png" alt="" />
+        {#if scanning}
+          <span class="g-msg">Scanning…</span>
+        {:else if scanErr}
+          <span class="g-msg dimtext">{scanErr}</span>
+        {:else if scan?.present}
+          <span class="g-msg">{scan.cards?.filter((c) => c.match).length ?? 0} identified</span>
+        {:else}
+          <span class="g-msg dimtext">Press F8 on the augment screen</span>
+        {/if}
+        <button class="g-btn" onclick={() => runScan()} disabled={scanning}>Scan (F8)</button>
+        <label class="g-pin"><input type="checkbox" bind:checked={pinnedAugments} /> Pin</label>
+        {#if !tabHeld}<span class="g-hint">hold Tab to click</span>{/if}
+      </div>
+    </div>
+  {:else}
   <!-- Logo hub -->
   <button class="logo" bind:this={logoEl} style="left:{ml}px; top:{mt}px" onclick={() => (optionsOpen = !optionsOpen)} aria-label="Overlay options">
     <img src="/lantern.png" alt="LanternGG" draggable="false" />
@@ -296,6 +394,7 @@
       </div>
     </div>
   {/if}
+  {/if}
 </div>
 
 <style>
@@ -324,6 +423,30 @@
   .o-open { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.09); color: #eef2f7; font-weight: 600; font-size: 12px; padding: 7px; border-radius: 8px; cursor: pointer; }
   .o-open:hover { background: rgba(255,255,255,0.12); }
   .o-open.hi { background: rgba(43,212,126,0.16); border-color: rgba(43,212,126,0.4); color: #9af0c4; }
+
+  /* ===== In-game overlay (CV augment helper) ===== */
+  .game { position: absolute; inset: 0; }
+  .aug-chip { position: absolute; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1.5px solid var(--rar); background: rgba(8,11,16,0.86); box-shadow: 0 8px 24px rgba(0,0,0,0.5); backdrop-filter: blur(8px); overflow: hidden; transition: opacity 0.12s; }
+  .aug-chip.dim { opacity: 0.85; }
+  .chip-head { display: flex; align-items: center; gap: 8px; }
+  .chip-icon { width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--rar); flex: none; }
+  .chip-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+  .chip-name b { font-size: 13px; font-weight: 700; }
+  .chip-meta { display: flex; gap: 6px; font-size: 10px; }
+  .chip-meta .rar { font-style: normal; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
+  .chip-meta .tier { font-style: normal; font-weight: 800; }
+  .chip-desc { font-size: 11px; line-height: 1.35; color: #c5cdd9; max-height: 180px; overflow-y: auto; }
+
+  .g-bar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 11px; background: rgba(10,13,18,0.82); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.2); }
+  .g-bar.held { border-color: rgba(43,212,126,0.5); }
+  .g-logo { width: 22px; height: 22px; }
+  .g-msg { font-size: 12px; font-weight: 600; color: #eef2f7; }
+  .g-msg.dimtext, .dimtext { color: #8c96a6; font-weight: 500; }
+  .g-btn { background: rgba(43,212,126,0.16); border: 1px solid rgba(43,212,126,0.4); color: #9af0c4; font-weight: 700; font-size: 12px; padding: 6px 11px; border-radius: 8px; cursor: pointer; }
+  .g-btn:disabled { opacity: 0.6; cursor: default; }
+  .g-pin { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #c5cdd9; }
+  .g-pin input { accent-color: #2bd47e; }
+  .g-hint { font-size: 10px; color: #7f8a99; font-style: italic; }
 
   /* Rail + cards (content-sized, left-anchored just inside the client edge, growing outward) */
   .rail { position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }

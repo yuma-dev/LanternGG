@@ -96,10 +96,19 @@ fn tracker_loop(app: AppHandle) {
         IsWindowVisible,
     };
 
+    // The overlay docks to either the champ-select client (LeagueClientUx) or the in-game
+    // window (League of Legends), preferring the game when both are open. `context` tells the
+    // page which layout to render; `target_pids` is the pid set of whichever we latched onto.
     let mut client: Option<HWND> = None;
     let mut client_pids: HashSet<u32> = HashSet::new();
+    let mut game_pids: HashSet<u32> = HashSet::new();
+    let mut target_pids: HashSet<u32> = HashSet::new();
+    let mut context = "client";
+    let mut last_tab = false;
     let mut last_rescan = Instant::now() - Duration::from_secs(10);
     let mut last_pid_refresh = Instant::now() - Duration::from_secs(10);
+
+    crate::hotkeys::start(); // observe-only Tab/F8 watch for in-game interaction
 
     let mut shown = false;
     let mut ignoring = true; // current click-through state
@@ -129,9 +138,12 @@ fn tracker_loop(app: AppHandle) {
         // Keep the League PID set fresh so the by-process foreground test below stays correct
         // even when the client recreates or restarts its windows. Only while hidden (idle 250ms
         // loop) so we never add a process scan to the in-game fast path.
-        if !shown && (client_pids.is_empty() || last_pid_refresh.elapsed() > Duration::from_secs(2))
+        if !shown
+            && ((client_pids.is_empty() && game_pids.is_empty())
+                || last_pid_refresh.elapsed() > Duration::from_secs(2))
         {
             client_pids = pids_for(&["LeagueClientUx"]);
+            game_pids = pids_for(&["League of Legends"]);
             last_pid_refresh = Instant::now();
         }
 
@@ -143,8 +155,16 @@ fn tracker_loop(app: AppHandle) {
             client = None;
             if last_rescan.elapsed() > Duration::from_millis(1000) {
                 last_rescan = Instant::now();
-                client = find_window_for_pids(&client_pids);
-                if let Some(h) = client {
+                // Prefer the in-game window; fall back to the champ-select client.
+                if let Some(h) = find_window_for_pids(&game_pids) {
+                    client = Some(h);
+                    context = "game";
+                    target_pids = game_pids.clone();
+                    println!("[overlay] found GAME window {:?} (pids={:?})", h.0, game_pids);
+                } else if let Some(h) = find_window_for_pids(&client_pids) {
+                    client = Some(h);
+                    context = "client";
+                    target_pids = client_pids.clone();
                     println!("[overlay] found client window {:?} (pids={:?})", h.0, client_pids);
                 }
             }
@@ -187,7 +207,7 @@ fn tracker_loop(app: AppHandle) {
             GetWindowThreadProcessId(fgw, Some(&mut p));
             p
         };
-        let active = (fg_pid != 0 && client_pids.contains(&fg_pid))
+        let active = (fg_pid != 0 && target_pids.contains(&fg_pid))
             || self_hwnds.contains(&(fgw.0 as isize));
 
         // Work area (screen minus taskbar) of the monitor the client sits on, so the page can
@@ -195,8 +215,15 @@ fn tracker_loop(app: AppHandle) {
         let work = monitor_work_area(chwnd).unwrap_or(r);
 
         let scale = overlay.scale_factor().unwrap_or(1.0);
-        let (ml, mt) = ((M_LEFT * scale) as i32, (M_TOP * scale) as i32);
-        let (mr, mb) = ((M_RIGHT * scale) as i32, (M_BOTTOM * scale) as i32);
+        // In-game the overlay covers the game window exactly (chips anchor to card rects in
+        // client px); the client overlay keeps margins for the logo + right rail.
+        let (lm, tm, rm, bm) = if context == "game" {
+            (0.0, 0.0, 0.0, 0.0)
+        } else {
+            (M_LEFT, M_TOP, M_RIGHT, M_BOTTOM)
+        };
+        let (ml, mt) = ((lm * scale) as i32, (tm * scale) as i32);
+        let (mr, mb) = ((rm * scale) as i32, (bm * scale) as i32);
         let ox = cl - ml;
         let oy = ct - mt;
         let ow = cw + ml + mr;
@@ -242,8 +269,9 @@ fn tracker_loop(app: AppHandle) {
                 json!({
                     "present": true,
                     "active": active,
-                    "marginLeft": M_LEFT,
-                    "marginTop": M_TOP,
+                    "context": context,
+                    "marginLeft": lm,
+                    "marginTop": tm,
                     "clientW": cw as f64 / scale,
                     "clientH": ch as f64 / scale,
                     "overlayW": ow as f64 / scale,
@@ -259,6 +287,16 @@ fn tracker_loop(app: AppHandle) {
 
         if !shown {
             continue;
+        }
+
+        // --- 3b. In-game hotkeys (observe-only): Tab=hold-to-interact, F8=scan ---
+        let tab = crate::hotkeys::tab_down();
+        if tab != last_tab {
+            let _ = app.emit("overlay-interact", json!({ "active": tab }));
+            last_tab = tab;
+        }
+        if context == "game" && crate::hotkeys::take_scan_request() {
+            let _ = app.emit("overlay-scan-request", json!({}));
         }
 
         // --- 4. Click-through toggle from cursor position vs the page's card rects ---

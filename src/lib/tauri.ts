@@ -63,6 +63,7 @@ export const scanAugments = () => invoke<AugmentScan>("scan_augments");
 export interface OverlayTarget {
   present: boolean;
   active?: boolean;
+  context?: "client" | "game"; // which window we're docked to
   marginLeft?: number; // client top-left X within the overlay (CSS px)
   marginTop?: number; // client top-left Y within the overlay (CSS px)
   clientW?: number;
@@ -78,6 +79,16 @@ export interface OverlayTarget {
 
 export function onOverlayTarget(cb: (t: OverlayTarget) => void): Promise<UnlistenFn> {
   return listen<OverlayTarget>("overlay-target", (e) => cb(e.payload));
+}
+
+// In-game: Tab held/released (hold-to-interact). Observe-only — the game still gets Tab.
+export function onOverlayInteract(cb: (active: boolean) => void): Promise<UnlistenFn> {
+  return listen<{ active: boolean }>("overlay-interact", (e) => cb(e.payload.active));
+}
+
+// In-game: the F8 scan hotkey was pressed — the page should run an augment scan.
+export function onOverlayScanRequest(cb: () => void): Promise<UnlistenFn> {
+  return listen("overlay-scan-request", () => cb());
 }
 
 // Report the overlay's interactive card rects (CSS px) so Rust can toggle click-through.
