@@ -66,11 +66,15 @@
   });
 
   // ---- In-game build, split into separate DRAGGABLE modules ----
+  // Each module is toggled on/off via chips at the bottom (only while Tab is held). All off by
+  // default; an off module isn't rendered at all, so it costs nothing.
   type Pos = { x: number; y: number };
   const MOD_KEY = "lantern.overlay.modulePos";
+  const EN_KEY = "lantern.overlay.modulesOn";
   let modulePos = $state<Record<string, Pos>>({});
-  let pinnedMods = $state<Set<string>>(new Set());
+  let enabledMods = $state<Set<string>>(new Set());
   try { modulePos = JSON.parse(localStorage.getItem(MOD_KEY) ?? "{}"); } catch {}
+  try { enabledMods = new Set(JSON.parse(localStorage.getItem(EN_KEY) ?? "[]")); } catch {}
 
   const gbBlock = (title: string) =>
     gameBuild?.itemBlocks.find((bl) => bl.title === title)?.items ?? [];
@@ -134,10 +138,11 @@
     drag = null;
     try { localStorage.setItem(MOD_KEY, JSON.stringify(modulePos)); } catch {}
   }
-  function togglePin(id: string) {
-    const s = new Set(pinnedMods);
+  function toggleMod(id: string) {
+    const s = new Set(enabledMods);
     if (s.has(id)) s.delete(id); else s.add(id);
-    pinnedMods = s;
+    enabledMods = s;
+    try { localStorage.setItem(EN_KEY, JSON.stringify([...s])); } catch {}
   }
 
   async function runScan() {
@@ -281,7 +286,7 @@
     });
   }
   $effect(() => {
-    void [context, tabHeld, scan, scanErr, scanning, gameBuild, buildModules, modulePos, pinnedMods, drag, railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
+    void [context, tabHeld, scan, scanErr, scanning, gameBuild, buildModules, modulePos, enabledMods, drag, railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
     reportHitRects();
   });
 
@@ -353,22 +358,23 @@
         {/each}
       {/if}
 
-      <!-- Build modules — separate, draggable cards (hold Tab to drag/interact; pin to keep) -->
-      {#each buildModules as mod (mod.id)}
-        {#if tabHeld || pinnedMods.has(mod.id)}
-          {@const p = posOf(mod.id)}
-          <div class="g-mod hit" class:dragging={drag?.id === mod.id}
-               style="left:{(geo.marginLeft ?? 0) + p.x}px; top:{(geo.marginTop ?? 0) + p.y}px">
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="gm-head" onpointerdown={(e) => startDrag(mod.id, e)}>
-              <span class="gm-grip">⠿</span>
-              <span class="gm-title">{mod.title}</span>
-              {#if mod.id === "champ" && gameBuild?.tier}
-                <i class="gm-tier" style="color:{tierColor(gameBuild.tier)}">{gameBuild.tier}</i>
-              {/if}
-              <button class="gm-pin" class:on={pinnedMods.has(mod.id)} onpointerdown={(e) => e.stopPropagation()} onclick={() => togglePin(mod.id)} title="Keep pinned">📌</button>
-            </div>
-            <div class="gm-body">
+      <!-- Build modules — toggled on via the bottom chips, shown only while Tab is held (so a
+           hidden/off module renders nothing and costs nothing). Drag by the header. -->
+      {#if tabHeld}
+        {#each buildModules as mod (mod.id)}
+          {#if enabledMods.has(mod.id)}
+            {@const p = posOf(mod.id)}
+            <div class="g-mod hit" class:dragging={drag?.id === mod.id}
+                 style="left:{(geo.marginLeft ?? 0) + p.x}px; top:{(geo.marginTop ?? 0) + p.y}px">
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div class="gm-head" onpointerdown={(e) => startDrag(mod.id, e)}>
+                <span class="gm-grip">⠿</span>
+                <span class="gm-title">{mod.title}</span>
+                {#if mod.id === "champ" && gameBuild?.tier}
+                  <i class="gm-tier" style="color:{tierColor(gameBuild.tier)}">{gameBuild.tier}</i>
+                {/if}
+              </div>
+              <div class="gm-body">
               {#if mod.id === "champ"}
                 <div class="gm-champ">
                   {#if gameBuild?.champion.icon}<img class="gm-por" src={gameBuild.champion.icon} alt="" />{/if}
@@ -413,8 +419,20 @@
               {/if}
             </div>
           </div>
-        {/if}
-      {/each}
+          {/if}
+        {/each}
+
+        <!-- Module toggle chips — bottom-center, only while Tab is held; all off by default -->
+        <div class="g-toggles hit">
+          {#if buildModules.length}
+            {#each buildModules as mod (mod.id)}
+              <button class="g-chip" class:on={enabledMods.has(mod.id)} onclick={() => toggleMod(mod.id)}>{mod.title}</button>
+            {/each}
+          {:else}
+            <span class="g-toggle-tip">Build modules appear once your champion is detected</span>
+          {/if}
+        </div>
+      {/if}
 
       <!-- Debug-only HUD (hidden in real games) -->
       {#if debugMode}
@@ -422,7 +440,6 @@
           <span class="g-tag hit">DEBUG</span>
           {#if tabHeld}<button class="g-mini hit" onclick={() => runScan()} disabled={scanning}>{scanning ? "…" : "Rescan"}</button>{/if}
           <button class="g-mini off hit" onclick={() => setOverlayDebug(false)}>Exit</button>
-          {#if !gameBuild}<span class="g-tip">no champion — hold Tab shows modules once detected</span>{/if}
         </div>
       {/if}
     </div>
@@ -645,8 +662,7 @@
   .gm-grip { color: #5b6675; font-size: 12px; }
   .gm-title { font-size: 12px; font-weight: 700; }
   .gm-tier { font-style: normal; font-weight: 800; font-size: 11px; }
-  .gm-pin { margin-left: auto; background: none; border: none; font-size: 12px; opacity: 0.4; cursor: pointer; padding: 0 2px; line-height: 1; }
-  .gm-pin.on { opacity: 1; }
+  .gm-title { margin-right: auto; }
   .gm-body { padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
   .gm-sub { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #8c96a6; }
   .gm-champ { display: flex; align-items: center; gap: 9px; }
@@ -659,9 +675,15 @@
   .gm-skills em { font-style: normal; color: #5b6675; font-weight: 500; }
   .items.wrap { flex-wrap: wrap; }
 
-  /* Debug-only bottom HUD */
-  .g-hud { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
-  .g-tip { font-size: 11px; color: #aeb7c4; background: rgba(10,13,18,0.7); border: 1px solid rgba(255,255,255,0.07); border-radius: 999px; padding: 4px 11px; backdrop-filter: blur(10px); }
+  /* Module toggle chips (bottom-center, only while Tab is held) */
+  .g-toggles { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 999px; background: rgba(8,11,16,0.86); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.15); }
+  .g-chip { font-size: 11px; font-weight: 600; color: #aeb7c4; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: background 0.1s; }
+  .g-chip:hover { background: rgba(255,255,255,0.12); }
+  .g-chip.on { color: #06120c; background: #2bd47e; border-color: #2bd47e; }
+  .g-toggle-tip { font-size: 11px; color: #8c96a6; padding: 2px 6px; }
+
+  /* Debug-only HUD (bottom-right, out of the toggle bar's way) */
+  .g-hud { position: absolute; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; }
   .g-mini { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); color: #eef2f7; font-weight: 600; font-size: 11px; padding: 4px 11px; border-radius: 999px; cursor: pointer; }
   .g-mini:disabled { opacity: 0.6; cursor: default; }
   .g-mini.off { background: rgba(255,120,120,0.14); border-color: rgba(255,120,120,0.4); color: #ffb0b0; }
