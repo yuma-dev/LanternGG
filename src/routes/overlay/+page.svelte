@@ -253,7 +253,6 @@
       <label class="o-row"><span>Modules</span><input type="checkbox" bind:checked={showModules} /></label>
       <label class="o-row"><span>Opacity</span><input type="range" min="0.5" max="1" step="0.05" bind:value={opacity} /></label>
       <button class="o-open" onclick={() => showMainWindow()}>Open companion</button>
-      <button class="o-open" onclick={() => { setOverlayDebug(true); optionsOpen = false; }} title="Cover the whole screen so you can test augment detection against an Arena VOD">🖥 Debug: scan whole screen</button>
     </div>
   {/if}
 

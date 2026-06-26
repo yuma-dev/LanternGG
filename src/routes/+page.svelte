@@ -8,8 +8,23 @@
   import ArenaView from "$lib/components/ArenaView.svelte";
   import HomeScreen from "$lib/components/HomeScreen.svelte";
   import ClientBar from "$lib/components/ClientBar.svelte";
+  import { setOverlayDebug } from "$lib/tauri";
 
   let searchOpen = $state(false);
+
+  // Debug: show the in-game overlay over the whole screen (no League needed) so it can be
+  // tested against an Arena VOD. This is separate from the client overlay, which docks to the
+  // League client on its own.
+  let debugOverlay = $state(false);
+  async function toggleDebugOverlay() {
+    debugOverlay = !debugOverlay;
+    try {
+      await setOverlayDebug(debugOverlay);
+    } catch (e) {
+      console.error("[debug overlay] toggle failed", e);
+      debugOverlay = !debugOverlay; // revert on failure
+    }
+  }
 
   // Boot: load Data Dragon static data + champion list + live client state.
   onMount(() => {
@@ -56,6 +71,17 @@
       {/if}
     </div>
   </div>
+
+  <!-- In-game overlay debug toggle (separate from the client overlay) -->
+  <div class="dbg">
+    <button class="dbg-btn" class:on={debugOverlay} onclick={toggleDebugOverlay}>
+      <span class="dbg-dot"></span>
+      {debugOverlay ? "In-game overlay: ON" : "Test in-game overlay"}
+    </button>
+    {#if debugOverlay}
+      <div class="dbg-hint">Full-screen overlay active. Play an Arena VOD and press <b>F8</b> to scan; hold <b>Tab</b> to click.</div>
+    {/if}
+  </div>
 </div>
 
 {#if searchOpen}
@@ -69,6 +95,44 @@
     height: 100vh;
     background: var(--window);
     overflow: hidden;
+    position: relative;
+  }
+  .dbg {
+    position: fixed;
+    left: 14px;
+    bottom: 14px;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: flex-start;
+  }
+  .dbg-btn {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: #1a1420;
+    border: 1px solid #3a2d4a;
+    color: #c9b8e0;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .dbg-btn:hover { border-color: #6a4a90; }
+  .dbg-btn.on { background: rgba(255,184,77,0.14); border-color: rgba(255,184,77,0.5); color: #ffce8a; }
+  .dbg-dot { width: 8px; height: 8px; border-radius: 50%; background: #5b4a70; }
+  .dbg-btn.on .dbg-dot { background: #ffb84d; box-shadow: 0 0 7px rgba(255,184,77,0.8); }
+  .dbg-hint {
+    max-width: 280px;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: var(--text-2, #aeb7c4);
+    background: var(--card, #14181f);
+    border: 1px solid var(--line-2, #232a33);
+    border-radius: 8px;
+    padding: 7px 9px;
   }
   .content {
     flex: 1;
