@@ -194,9 +194,9 @@
   {#if context === "game"}
     <!-- ============ In-game overlay (CV augment helper) ============ -->
     <div class="game" bind:this={gameEl}>
-      <!-- Augment chips anchored over each detected card -->
+      <!-- Augment chips — only cards whose name actually matched a known augment/item -->
       {#if scan?.present && scan.cards}
-        {#each scan.cards as c (c.slot)}
+        {#each scan.cards.filter((c) => c.match) as c (c.slot)}
           {@const m = c.match}
           <div
             class="aug-chip"

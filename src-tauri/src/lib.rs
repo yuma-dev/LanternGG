@@ -599,14 +599,28 @@ fn auto_scan_loop(app: tauri::AppHandle) {
             continue;
         };
         let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
-        let Some(det) = augment_cv::detect_screen(&frame) else {
-            // No selection screen — clear if we were showing one.
+
+        // A "clear" helper: if we were showing a screen, tell the page to drop the chips.
+        let clear = |last_sig: &mut String| {
             if !last_sig.is_empty() {
                 last_sig.clear();
                 let _ = app.emit("augment-scan", json!({ "present": false }));
             }
+        };
+
+        let Some(det) = augment_cv::detect_screen(&frame) else {
+            clear(&mut last_sig);
             continue;
         };
+
+        // GATE 1 (cheap, pre-OCR): `detect_screen` reports a "card" for any bright vertical band
+        // at the card columns, so it false-positives on the desktop / app / gameplay. A real
+        // selection screen fills EVERY card slot of its layout — require that before paying for
+        // OCR. (Validated by the fixtures, which all fill their full layout.)
+        if det.cards.len() != det.layout.centers_x.len() {
+            clear(&mut last_sig);
+            continue;
+        }
 
         // Signature = layout + per-slot rarity; stable for a given screen, so we OCR only when it
         // changes (a new augment round) rather than every tick.
@@ -621,15 +635,21 @@ fn auto_scan_loop(app: tauri::AppHandle) {
 
         let cards = scan_cards(&frame, &det, &dict, w, h);
         let matched = cards.iter().filter(|c| !c["match"].is_null()).count();
+
+        // GATE 2 (the real one): only a frame where OCR matched a known augment/item name is an
+        // actual selection screen (mirrors the validated harness's `cards.some(c => c.name)`).
+        // Zero matches => either a false positive or the cards are still fading in — clear and
+        // retry next tick (don't lock the signature).
+        if matched == 0 {
+            clear(&mut last_sig);
+            continue;
+        }
+
         let _ = app.emit(
             "augment-scan",
             json!({ "present": true, "layout": det.layout.id, "clientW": w, "clientH": h, "cards": cards }),
         );
-        // Lock the signature only once we actually read a name — handles the card fade-in, where
-        // the first detection sees the frames before the text is legible (retry next tick).
-        if matched > 0 {
-            last_sig = sig;
-        }
+        last_sig = sig;
     }
 }
 
