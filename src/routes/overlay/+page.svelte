@@ -296,9 +296,16 @@
     app.init();
     window.addEventListener("pointermove", moveDrag);
     window.addEventListener("pointerup", endDrag);
+    // Hold-to-interact is driven by the Rust keyboard hook, so Tab must NOT do browser focus
+    // navigation inside the overlay (it cycles the chips/buttons and fights the interaction).
+    const blockTab = (e: KeyboardEvent) => {
+      if (e.key === "Tab") e.preventDefault();
+    };
+    window.addEventListener("keydown", blockTab);
     const unsubs: Array<() => void> = [
       () => window.removeEventListener("pointermove", moveDrag),
       () => window.removeEventListener("pointerup", endDrag),
+      () => window.removeEventListener("keydown", blockTab),
     ];
     onOverlayTarget((t) => (geo = t)).then((u) => unsubs.push(u));
     onOverlayInteract((a) => (tabHeld = a)).then((u) => unsubs.push(u));
@@ -615,6 +622,7 @@
 
 <style>
   :global(html), :global(body) { background: transparent !important; margin: 0; overflow: hidden; }
+  :global(*:focus), :global(*:focus-visible) { outline: none !important; }
   .stage {
     position: fixed; inset: 0; color: #eef2f7; user-select: none;
     font-family: system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
