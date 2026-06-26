@@ -1,0 +1,6 @@
+{ "screen": "augment-3card (large UI scale, real capture incl. our debug bar)", "layout": "3card",
+  "cards": [
+    { "name": "Omni Soul",                 "rarity": "prismatic", "kind": "augment" },
+    { "name": null,                        "rarity": "prismatic", "kind": "augment", "note": "Chain Lightning — missing from the augments.json dataset, so no match expected" },
+    { "name": "Stats on Stats on Stats!",  "rarity": "prismatic", "kind": "augment" }
+  ] }

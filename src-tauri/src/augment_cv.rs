@@ -98,33 +98,21 @@ fn jround(v: f64) -> i32 {
 }
 
 // ---------------------------------------------------------------------------
-// Geometry  (port of geometry.cjs — all coordinates are fractions of W/H)
+// Geometry
 // ---------------------------------------------------------------------------
 
-pub struct Layout {
-    pub id: &'static str,
-    pub centers_x: &'static [f64],
-    pub half_w: f64,
-}
-
-/// 3-card augment / prismatic-item selection. Centers as fraction of width.
-pub const LAYOUT_3: Layout = Layout {
-    id: "3card",
-    centers_x: &[605.0 / 1920.0, 958.0 / 1920.0, 1313.0 / 1920.0], // 0.315, 0.499, 0.684
-    half_w: 150.0 / 1920.0,
-};
-
-/// 2-card "level up / replace augment" screen — wider, more spread.
-pub const LAYOUT_2: Layout = Layout {
-    id: "2card",
-    centers_x: &[723.0 / 1920.0, 1196.0 / 1920.0], // 0.377, 0.623
-    half_w: 142.0 / 1920.0,
-};
-
-const NAME_TOP: f64 = 378.0 / 1080.0; // 0.350
-const NAME_H: f64 = 95.0 / 1080.0; // 0.088
-const FRAME_Y0: f64 = 140.0 / 1080.0;
-const FRAME_Y1: f64 = 700.0 / 1080.0;
+// Name band as a fraction of SCREEN height. The augment name sits in the upper-middle of the
+// card; across the UI-scale range we've measured it stays ~0.38, so a band a bit wider than the
+// text tolerates scale variation (the matcher ignores the category tag that may also fall in it).
+const NAME_TOP: f64 = 0.34;
+const NAME_H: f64 = 0.13; // 0.34 .. 0.47
+// Vertical band used both for the card-border column profile and the rarity color sample.
+const FRAME_Y0: f64 = 0.10;
+const FRAME_Y1: f64 = 0.78;
+const RAR_Y0: f64 = 0.16;
+const RAR_Y1: f64 = 0.64;
+// Smoothed column-profile value above which a column is part of a (bright) card border.
+const BORDER_TH: f64 = 0.42;
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Rect {
@@ -134,24 +122,25 @@ pub struct Rect {
     pub h: i32,
 }
 
-struct CardBox {
-    left: i32,
-    right: i32,
+/// A detected card: position is found adaptively (not assumed), so it works across UI scales /
+/// resolutions. `cx`/`half_w` are fractions of the frame width.
+#[derive(Clone, Debug, Serialize)]
+pub struct Card {
+    pub slot: usize,
+    pub rarity: String,
+    pub cx: f64,
+    pub half_w: f64,
 }
 
-fn card_box(layout: &Layout, slot: usize, w: i32) -> CardBox {
-    let cx = layout.centers_x[slot] * w as f64;
-    let hw = layout.half_w * w as f64;
-    CardBox {
-        left: jround(cx - hw),
-        right: jround(cx + hw),
-    }
+pub struct Detection {
+    pub id: &'static str, // "3card" | "2card"
+    pub cards: Vec<Card>,
 }
 
 /// Name crop rectangle for OCR: centered on the card, full card width + small margin.
-pub fn name_rect(layout: &Layout, slot: usize, w: i32, h: i32) -> Rect {
-    let cx = layout.centers_x[slot] * w as f64;
-    let hw = layout.half_w * w as f64 + 10.0; // margin so edge glyphs aren't clipped
+pub fn name_rect(card: &Card, w: i32, h: i32) -> Rect {
+    let cx = card.cx * w as f64;
+    let hw = card.half_w * w as f64 + 10.0; // margin so edge glyphs aren't clipped
     Rect {
         x: jround(cx - hw),
         w: jround(hw * 2.0),
@@ -160,134 +149,213 @@ pub fn name_rect(layout: &Layout, slot: usize, w: i32, h: i32) -> Rect {
     }
 }
 
-/// Full card bounding box (for anchoring an overlay chip over the whole card, not just the
-/// name band). x spans the framed card; y spans the frame-sample band.
-pub fn card_rect(layout: &Layout, slot: usize, w: i32, h: i32) -> Rect {
-    let b = card_box(layout, slot, w);
+/// Full card bounding box (for anchoring an overlay chip), x = card span, y = the frame band.
+pub fn card_rect(card: &Card, w: i32, h: i32) -> Rect {
+    let cx = card.cx * w as f64;
+    let hw = card.half_w * w as f64;
     let y0 = jround(FRAME_Y0 * h as f64);
     let y1 = jround(FRAME_Y1 * h as f64);
     Rect {
-        x: b.left,
+        x: jround(cx - hw),
         y: y0,
-        w: b.right - b.left,
+        w: jround(hw * 2.0),
         h: y1 - y0,
     }
 }
 
-// Columns (x) of the vertical frame bars of a card, plus the y range to sample.
-fn frame_sample_region(layout: &Layout, slot: usize, w: i32, h: i32) -> (Vec<i32>, i32, i32) {
-    let b = card_box(layout, slot, w);
-    let cols = vec![
-        b.left + 1,
-        b.left + 2,
-        b.left + 3,
-        b.right - 3,
-        b.right - 2,
-        b.right - 1,
-    ];
-    (cols, jround(FRAME_Y0 * h as f64), jround(FRAME_Y1 * h as f64))
-}
-
 // ---------------------------------------------------------------------------
-// Vision  (port of vision.cjs — rarity from the bright frame bars)
+// Vision — adaptive card detection from the column brightness profile
 // ---------------------------------------------------------------------------
 
-struct FrameStats {
-    avg: (f64, f64, f64),
-    sat_frac: f64,
-    fill: f64,
+/// Per-column fraction of bright pixels over the frame band, smoothed. Card borders (the glowing
+/// frame edges) are tall bright columns and show up as peaks; gaps and interiors are low.
+fn column_profile(f: &Frame) -> Vec<f64> {
+    let (w, h) = (f.w, f.h);
+    let y0 = (FRAME_Y0 * h as f64) as i32;
+    let y1 = (FRAME_Y1 * h as f64) as i32;
+    let mut prof = vec![0.0f64; w.max(0) as usize];
+    for x in 0..w {
+        let (mut n, mut t) = (0i32, 0i32);
+        let mut y = y0;
+        while y < y1 {
+            if y >= 0 && y < h {
+                t += 1;
+                if lum(f.pixel(x, y)) > 90.0 {
+                    n += 1;
+                }
+            }
+            y += 2;
+        }
+        prof[x as usize] = if t > 0 { n as f64 / t as f64 } else { 0.0 };
+    }
+    // smooth (radius 3)
+    let r = 3i32;
+    let mut sm = vec![0.0f64; w.max(0) as usize];
+    for x in 0..w {
+        let (mut s, mut c) = (0.0, 0);
+        for k in -r..=r {
+            let xx = x + k;
+            if xx >= 0 && xx < w {
+                s += prof[xx as usize];
+                c += 1;
+            }
+        }
+        sm[x as usize] = s / c as f64;
+    }
+    sm
 }
 
-/// Sample the bright frame pixels of one card slot. None if no continuous bright bar.
-fn sample_frame(f: &Frame, layout: &Layout, slot: usize) -> Option<FrameStats> {
-    let (cols, y0, y1) = frame_sample_region(layout, slot, f.w, f.h);
+/// Centers (px) of bright border columns: runs above BORDER_TH, merging clusters that are close.
+fn border_centers(sm: &[f64], w: i32) -> Vec<i32> {
+    let mut runs: Vec<(i32, i32)> = Vec::new();
+    let mut st = -1i32;
+    for x in 0..w {
+        if sm[x as usize] > BORDER_TH {
+            if st < 0 {
+                st = x;
+            }
+        } else if st >= 0 {
+            runs.push((st, x - 1));
+            st = -1;
+        }
+    }
+    if st >= 0 {
+        runs.push((st, w - 1));
+    }
+    let gap = (0.012 * w as f64) as i32; // merge clusters within ~1.2% of width
+    let mut merged: Vec<(i32, i32)> = Vec::new();
+    for r in runs {
+        if let Some(last) = merged.last_mut() {
+            if r.0 - last.1 < gap {
+                last.1 = r.1;
+                continue;
+            }
+        }
+        merged.push(r);
+    }
+    merged.into_iter().filter(|(a, b)| b - a >= 2).map(|(a, b)| (a + b) / 2).collect()
+}
+
+/// `color_frac` = fraction of bright border pixels with saturation > 0.20.
+fn classify_rarity_rgb(avg: (f64, f64, f64), color_frac: f64) -> &'static str {
+    let (r, _g, b) = avg;
+    let rb = r - b;
+    // Gold is warm (R≫B) and is the only warm frame, so the tint settles it first.
+    if rb > 20.0 {
+        return "gold";
+    }
+    // Prismatic vs silver can't be told apart by AVERAGE color when the prismatic frame is a
+    // washed-out lavender (a pale prismatic and a cool-grey silver both average to ~[.. , .., +B]).
+    // The giveaway is the RAINBOW: prismatic borders scatter genuinely colorful pixels (measured
+    // ≥0.15 here across vivid and pale frames) while silver stays near-grey (<0.06).
+    if color_frac >= 0.10 {
+        return "prismatic";
+    }
+    "silver"
+}
+
+/// Rarity of a card from the average color of its (bright) left/right border columns.
+fn card_rarity(f: &Frame, cx: f64, half_w: f64) -> &'static str {
+    let (w, h) = (f.w, f.h);
+    let cxp = cx * w as f64;
+    let hw = half_w * w as f64;
+    let left = jround(cxp - hw);
+    let right = jround(cxp + hw);
+    let cols = [left + 1, left + 2, left + 3, right - 3, right - 2, right - 1];
+    let y0 = jround(RAR_Y0 * h as f64);
+    let y1 = jround(RAR_Y1 * h as f64);
     let mut n = 0usize;
-    let mut total = 0usize;
+    let mut colorful = 0usize; // bright pixels with saturation > 0.20 (the rainbow signal)
     let mut sum = (0.0, 0.0, 0.0);
-    let mut sats: Vec<f64> = Vec::new();
     for &x in &cols {
-        if x < 0 || x >= f.w {
+        if x < 0 || x >= w {
             continue;
         }
         let mut y = y0;
         while y < y1 {
-            if y >= 0 && y < f.h {
-                total += 1;
+            if y >= 0 && y < h {
                 let p = f.pixel(x, y);
                 if lum(p) > 90.0 {
                     sum.0 += p.0;
                     sum.1 += p.1;
                     sum.2 += p.2;
-                    sats.push(sat(p));
+                    if sat(p) > 0.20 {
+                        colorful += 1;
+                    }
                     n += 1;
                 }
             }
             y += 3;
         }
     }
-    if total == 0 || n < (total as f64 * 0.25) as usize {
-        return None; // frame must be a continuous bright bar
+    if n == 0 {
+        return "silver";
     }
-    let avg = (
-        (sum.0 / n as f64).round(),
-        (sum.1 / n as f64).round(),
-        (sum.2 / n as f64).round(),
-    );
-    let sat_frac = sats.iter().filter(|&&s| s > 0.25).count() as f64 / sats.len() as f64;
-    Some(FrameStats {
-        avg,
-        sat_frac,
-        fill: n as f64 / total as f64,
-    })
+    let avg = ((sum.0 / n as f64).round(), (sum.1 / n as f64).round(), (sum.2 / n as f64).round());
+    classify_rarity_rgb(avg, colorful as f64 / n as f64)
 }
 
-fn classify_rarity(s: &FrameStats) -> &'static str {
-    let (r, _g, b) = s.avg;
-    let rb = r - b;
-    if s.sat_frac < 0.15 {
-        return "silver"; // desaturated grey frame
-    }
-    if rb > 20.0 {
-        return "gold"; // warm
-    }
-    if rb < -10.0 {
-        return "prismatic"; // cool / purple-tinted (rainbow avg)
-    }
-    "silver" // low-chroma fallback
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct Card {
-    pub slot: usize,
-    pub rarity: String,
-}
-
-pub struct Detection {
-    pub layout: &'static Layout,
-    pub cards: Vec<Card>,
-}
-
-/// Decide which layout is on screen and which slots hold cards. None if no selection screen.
+/// Find the augment cards on screen by detecting their bright frame borders. None if the column
+/// profile doesn't look like a clean 2- or 3-card selection screen. Adaptive to card size /
+/// position, so it handles different UI scales and resolutions.
 pub fn detect_screen(f: &Frame) -> Option<Detection> {
-    let candidates: [&'static Layout; 2] = [&LAYOUT_3, &LAYOUT_2];
-    let mut best: Option<(&'static Layout, Vec<Card>, f64)> = None;
-    for layout in candidates {
-        let mut cards = Vec::new();
-        let mut score = 0.0;
-        for s in 0..layout.centers_x.len() {
-            if let Some(stats) = sample_frame(f, layout, s) {
-                score += stats.fill;
-                cards.push(Card {
-                    slot: s,
-                    rarity: classify_rarity(&stats).to_string(),
-                });
-            }
+    let w = f.w;
+    if w < 100 || f.h < 100 {
+        return None;
+    }
+    let sm = column_profile(f);
+    let borders = border_centers(&sm, w);
+    if borders.len() < 4 {
+        return None;
+    }
+    let n_cards = borders.len() / 2;
+    if n_cards != 2 && n_cards != 3 {
+        return None;
+    }
+
+    // Pair consecutive borders (left,right) into cards.
+    let mut cards: Vec<Card> = Vec::with_capacity(n_cards);
+    let mut widths: Vec<f64> = Vec::with_capacity(n_cards);
+    for i in 0..n_cards {
+        let l = borders[2 * i] as f64;
+        let r = borders[2 * i + 1] as f64;
+        let cw = r - l;
+        if cw <= 0.0 {
+            return None;
         }
-        if !cards.is_empty() && best.as_ref().is_none_or(|b| score > b.2) {
-            best = Some((layout, cards, score));
+        widths.push(cw);
+        cards.push(Card {
+            slot: i,
+            rarity: String::new(),
+            cx: (l + r) / 2.0 / w as f64,
+            half_w: (cw / 2.0) / w as f64,
+        });
+    }
+
+    // Validate: real augment cards are equal-width, evenly spaced, and a plausible size.
+    let minw = widths.iter().cloned().fold(f64::INFINITY, f64::min);
+    let maxw = widths.iter().cloned().fold(0.0, f64::max);
+    if maxw <= 0.0 || minw / maxw < 0.7 {
+        return None;
+    }
+    if cards.iter().any(|c| c.half_w < 0.04 || c.half_w > 0.18) {
+        return None;
+    }
+    if n_cards == 3 {
+        let g1 = cards[1].cx - cards[0].cx;
+        let g2 = cards[2].cx - cards[1].cx;
+        if g1 <= 0.0 || g2 <= 0.0 || (g1 - g2).abs() / g1.max(g2) > 0.2 {
+            return None;
         }
     }
-    best.map(|(layout, cards, _)| Detection { layout, cards })
+
+    for c in cards.iter_mut() {
+        c.rarity = card_rarity(f, c.cx, c.half_w).to_string();
+    }
+    Some(Detection {
+        id: if n_cards == 3 { "3card" } else { "2card" },
+        cards,
+    })
 }
 
 // ---------------------------------------------------------------------------

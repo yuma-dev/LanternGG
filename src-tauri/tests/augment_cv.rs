@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use tauri_app_lib::augment_cv::{detect_screen, name_rect, Dict, Frame, Order, LAYOUT_3};
+use tauri_app_lib::augment_cv::{detect_screen, name_rect, Dict, Frame, Order};
 use tauri_app_lib::augment_ocr::ocr_bgra;
 
 fn repo_root() -> PathBuf {
@@ -57,8 +57,7 @@ fn fixtures_match_ground_truth() {
         let frame = Frame { buf: img.as_raw(), w, h, order: Order::Rgba };
 
         let det = detect_screen(&frame);
-        let layout = det.as_ref().map(|d| d.layout).unwrap_or(&LAYOUT_3);
-        let got_layout = layout.id;
+        let got_layout = det.as_ref().map(|d| d.id).unwrap_or("none");
         layout_tot += 1;
         let l_ok = got_layout == exp_layout;
         if l_ok {
@@ -76,8 +75,8 @@ fn fixtures_match_ground_truth() {
             let got_rarity = got.map(|c| c.rarity.as_str()).unwrap_or("-");
 
             let text = match got {
-                Some(_) => {
-                    let r = name_rect(layout, s, w, h);
+                Some(card) => {
+                    let r = name_rect(card, w, h);
                     let (cw, ch, buf) = frame.crop_bgra(r);
                     ocr_bgra(cw, ch, &buf).unwrap_or_default()
                 }
