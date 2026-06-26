@@ -3,7 +3,7 @@
   import { app } from "$lib/state.svelte";
   import { ensureLol, lol } from "$lib/lol.svelte";
   import { onOverlayTarget, setOverlayHitRects, showMainWindow, type OverlayTarget } from "$lib/tauri";
-  import { tierColor, ABILITY_COLOR } from "$lib/ui";
+  import { tierColor, ABILITY_COLOR, RARITY_ACCENT } from "$lib/ui";
   import { augmentIcon } from "$lib/config";
   import BuildView from "$lib/components/BuildView.svelte";
   import ArenaView from "$lib/components/ArenaView.svelte";
@@ -58,9 +58,24 @@
   });
   const augIcon = augmentIcon;
   const TIER_RANK: Record<string, number> = { "S+": 0, S: 1, A: 2, B: 3, C: 4, D: 5 };
-  const topAugments = $derived(
-    [...(b?.championAugments ?? [])]
-      .sort((x, y) => (TIER_RANK[x.tier ?? "D"] ?? 9) - (TIER_RANK[y.tier ?? "D"] ?? 9))
+  const isArena = $derived(b?.mode === "arena");
+  // Arena offers augments by rarity (silver→gold→prismatic across the rounds), so group the
+  // champion's best by rarity rather than one flat list — that's the choice you actually face.
+  const RARITY_ORDER = ["prismatic", "gold", "silver"] as const;
+  const augmentTiers = $derived.by(() => {
+    const g: Record<string, { id: number; slug: string; tier: string | null; rarity: string }[]> = {
+      prismatic: [], gold: [], silver: [],
+    };
+    for (const a of b?.championAugments ?? []) (g[a.rarity] ??= []).push(a);
+    for (const k of Object.keys(g))
+      g[k].sort((x, y) => (TIER_RANK[x.tier ?? "D"] ?? 9) - (TIER_RANK[y.tier ?? "D"] ?? 9));
+    return g;
+  });
+  // Arena is 2v2v2v2 — best duo partners directly influence who you (and your duo) pick.
+  const duoSynergies = $derived(
+    [...(b?.teamSynergies ?? [])]
+      .filter((s) => s.winRate != null)
+      .sort((x, y) => (y.winRate ?? 0) - (x.winRate ?? 0))
       .slice(0, 6),
   );
   const counters = $derived({
@@ -68,6 +83,15 @@
     strong: (b?.matchups.strongAgainst ?? []).slice(0, 4),
   });
   const styleLabel = $derived(b?.availableStyles.find((s) => s.param === app.style)?.label ?? "Recommended");
+  // In Arena the LCU never surfaces our item set in the shop, so applying only moves runes &
+  // spells — say so instead of implying the items imported.
+  const applyText = $derived.by(() => {
+    if (app.applyStatus.busy) return "Applying…";
+    if (app.outOfSync) return isArena ? "Re-apply runes & spells" : `Re-apply · ${styleLabel}`;
+    if (app.applyStatus.msg) return app.applyStatus.msg;
+    if (isPreview) return isArena ? "Apply runes & spells" : `Apply · ${styleLabel}`;
+    return "Applied";
+  });
 
   // ---- Hit regions (Rust toggles click-through only over these) ----
   let logoEl: HTMLElement;
@@ -191,26 +215,46 @@
           {/if}
 
           <button class="apply" class:glow={(app.outOfSync || isPreview) && !app.applyStatus.busy} disabled={app.applyStatus.busy} onclick={() => app.applyCurrent()}>
-            {app.applyStatus.busy
-              ? "Applying…"
-              : app.outOfSync
-                ? `Re-apply · ${styleLabel}`
-                : app.applyStatus.msg ?? (isPreview ? `Apply · ${styleLabel}` : "Applied")}
+            {applyText}
           </button>
+          {#if isArena}<div class="note">Item sets can't be imported in Arena — shown for reference.</div>{/if}
         {/if}
       </div>
 
       {#if b}
-        <!-- Counters (SR) / Augments (Arena) -->
-        {#if b.mode === "arena" || b.mode === "mayhem"}
-          {#if topAugments.length}
+        <!-- Counters (SR) / Augments + duo synergy (Arena) -->
+        {#if isArena || b.mode === "mayhem"}
+          <!-- Best augments grouped by the rarity tier they're offered at -->
+          {#if RARITY_ORDER.some((r) => augmentTiers[r]?.length)}
             <div class="card">
-              <div class="c-title">Best augments</div>
-              <div class="augs">
-                {#each topAugments as a}
-                  <div class="aug" style="--rar:{a.rarity === 'prismatic' ? '#b98cff' : a.rarity === 'gold' ? '#e6b450' : '#c2ccd6'}">
-                    <img src={augIcon(a.slug)} alt={a.slug} />
-                    {#if a.tier}<i class="t" style="color:{tierColor(a.tier)}">{a.tier}</i>{/if}
+              <div class="c-title">Best augments by rarity</div>
+              {#each RARITY_ORDER as rar}
+                {#if augmentTiers[rar]?.length}
+                  <div class="arow">
+                    <span class="rar-tag" style="color:{RARITY_ACCENT[rar]}">{rar}</span>
+                    <div class="augs">
+                      {#each augmentTiers[rar].slice(0, 4) as a}
+                        <div class="aug" style="--rar:{RARITY_ACCENT[rar]}" title={a.slug}>
+                          <img src={augIcon(a.slug)} alt={a.slug} />
+                          {#if a.tier}<i class="t" style="color:{tierColor(a.tier)}">{a.tier}</i>{/if}
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
+              {/each}
+            </div>
+          {/if}
+
+          <!-- Best duo partners — Arena only (2v2v2v2) -->
+          {#if isArena && duoSynergies.length}
+            <div class="card">
+              <div class="c-title">Best duo partners</div>
+              <div class="duos">
+                {#each duoSynergies as s}
+                  <div class="duo" title={s.slug}>
+                    {#if champIcon(s.slug)}<img src={champIcon(s.slug)} alt={s.slug} />{/if}
+                    <span class="wr">{s.winRate}%</span>
                   </div>
                 {/each}
               </div>
@@ -331,10 +375,23 @@
   .c-row + .c-row { margin-top: 9px; }
   .faces { display: flex; gap: 4px; margin-left: auto; }
   .faces img { width: 26px; height: 26px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.1); }
-  .augs { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
+  .augs { display: flex; gap: 6px; flex-wrap: wrap; }
   .aug { position: relative; }
   .aug img { width: 36px; height: 36px; border-radius: 8px; border: 1.5px solid var(--rar); background: #0a0d12; }
   .aug .t { position: absolute; right: -3px; bottom: -4px; font-style: normal; font-size: 10px; font-weight: 800; background: #0a0d12; border-radius: 4px; padding: 0 3px; }
+
+  /* Augments grouped by rarity */
+  .arow { display: flex; align-items: center; gap: 9px; margin-top: 9px; }
+  .rar-tag { width: 58px; flex: none; font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; }
+
+  /* Duo partners (Arena) */
+  .duos { display: flex; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
+  .duo { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .duo img { width: 34px; height: 34px; border-radius: 7px; border: 1px solid rgba(43,212,126,0.35); }
+  .duo .wr { font-size: 10px; font-weight: 700; color: #2bd47e; }
+
+  /* Arena reference note under Apply */
+  .note { margin-top: 7px; font-size: 10px; line-height: 1.35; color: #8c96a6; }
 
   /* Summoned panel */
   .panel { position: absolute; background: rgba(7,9,11,0.94); border: 1px solid rgba(255,255,255,0.09); border-radius: 14px; box-shadow: 0 18px 48px rgba(0,0,0,0.6); backdrop-filter: blur(16px); display: flex; flex-direction: column; overflow: hidden; }
