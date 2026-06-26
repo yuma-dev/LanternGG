@@ -27,10 +27,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 sysinfo = "0.33"
 base64 = "0.22"
 tokio = { version = "1", features = ["time", "sync"] }
-
-[dev-dependencies]
-# Fixture PNG decode for the augment-CV parity test (tests/augment_cv.rs). Not used
-# in production — the live scan reads raw BGRA from the screen capture, no PNG decode.
+# PNG decode (fixture parity test) + encode (debug capture dump). default-features off keeps it
+# lean — we only need PNG.
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(windows)'.dependencies]

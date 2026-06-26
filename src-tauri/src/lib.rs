@@ -503,6 +503,27 @@ fn get_prismatic() -> Result<Value, String> {
     serde_json::from_str(PRISMATIC_JSON).map_err(|e| e.to_string())
 }
 
+/// Save a captured BGRA frame to a gitignored PNG (tests/augments/.work/) for offline analysis
+/// of real card geometry. Returns the path.
+#[cfg(windows)]
+fn save_capture_png(w: i32, h: i32, bgra: &[u8]) -> Result<String, String> {
+    let mut rgba = vec![0u8; bgra.len()];
+    for i in (0..bgra.len()).step_by(4) {
+        rgba[i] = bgra[i + 2];
+        rgba[i + 1] = bgra[i + 1];
+        rgba[i + 2] = bgra[i];
+        rgba[i + 3] = 255;
+    }
+    let img = image::RgbaImage::from_raw(w as u32, h as u32, rgba).ok_or("bad image dims")?;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tests/augments/.work/capture.png");
+    if let Some(p) = path.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    img.save(&path).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Capture the source for an augment scan: the whole screen in debug mode (e.g. an Arena VOD),
 /// otherwise the running game window's client area.
 #[cfg(windows)]
@@ -553,7 +574,15 @@ fn scan_cards(
 async fn scan_augments() -> Result<Value, String> {
     #[cfg(windows)]
     {
-        let (w, h, buf) = capture_for_scan(overlay::debug_on())?;
+        let debug = overlay::debug_on();
+        let (w, h, buf) = capture_for_scan(debug)?;
+        // In debug, dump the exact captured frame so card geometry can be analyzed offline.
+        if debug {
+            match save_capture_png(w, h, &buf) {
+                Ok(p) => println!("[scan] saved capture ({w}x{h}) to {p}"),
+                Err(e) => println!("[scan] capture save failed: {e}"),
+            }
+        }
         let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
         let Some(det) = augment_cv::detect_screen(&frame) else {
             return Ok(json!({ "present": false }));
@@ -583,6 +612,11 @@ fn auto_scan_loop(app: tauri::AppHandle) {
         }
     };
     let mut last_sig = String::new();
+    let mut miss = 0u32;
+    // Consecutive non-confirming ticks tolerated before clearing the chips. Bridges a brief
+    // occlusion / fade-in / garbled-OCR frame so detection doesn't flicker (~3 * 700ms ≈ 2s).
+    const MISS_LIMIT: u32 = 3;
+
     loop {
         std::thread::sleep(Duration::from_millis(700));
 
@@ -592,64 +626,65 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                 last_sig.clear();
                 let _ = app.emit("augment-scan", json!({ "present": false }));
             }
+            miss = 0;
             continue;
         }
 
-        let Ok((w, h, buf)) = capture_for_scan(overlay::debug_on()) else {
-            continue;
-        };
-        let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
+        // Try to confirm an augment screen this tick. Outcome:
+        //   Some(Some((sig, value))) = confirmed NEW screen to show
+        //   Some(None)               = confirmed SAME screen as last (no re-emit needed)
+        //   None                     = not a confirmed augment screen this tick
+        let outcome: Option<Option<(String, Value)>> = (|| {
+            let (w, h, buf) = capture_for_scan(overlay::debug_on()).ok()?;
+            let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
+            let det = augment_cv::detect_screen(&frame)?;
 
-        // A "clear" helper: if we were showing a screen, tell the page to drop the chips.
-        let clear = |last_sig: &mut String| {
-            if !last_sig.is_empty() {
-                last_sig.clear();
-                let _ = app.emit("augment-scan", json!({ "present": false }));
+            // GATE 1 (cheap, pre-OCR): a real selection screen fills EVERY card slot of its
+            // layout. `detect_screen` reports a "card" for any bright band at the card columns, so
+            // this rejects most desktop/app/gameplay content before paying for OCR.
+            if det.cards.len() != det.layout.centers_x.len() {
+                return None;
             }
-        };
 
-        let Some(det) = augment_cv::detect_screen(&frame) else {
-            clear(&mut last_sig);
-            continue;
-        };
+            // Signature = layout + per-slot rarity; stable for a screen, so we OCR only on change.
+            let sig = format!(
+                "{}|{}",
+                det.layout.id,
+                det.cards.iter().map(|c| format!("{}{}", c.slot, c.rarity)).collect::<Vec<_>>().join(",")
+            );
+            if sig == last_sig {
+                return Some(None); // same screen already shown
+            }
 
-        // GATE 1 (cheap, pre-OCR): `detect_screen` reports a "card" for any bright vertical band
-        // at the card columns, so it false-positives on the desktop / app / gameplay. A real
-        // selection screen fills EVERY card slot of its layout — require that before paying for
-        // OCR. (Validated by the fixtures, which all fill their full layout.)
-        if det.cards.len() != det.layout.centers_x.len() {
-            clear(&mut last_sig);
-            continue;
+            let cards = scan_cards(&frame, &det, &dict, w, h);
+            // GATE 2 (the real one): only a frame where OCR matched a known augment/item name is
+            // an actual selection screen (mirrors the harness's `cards.some(c => c.name)`).
+            if cards.iter().all(|c| c["match"].is_null()) {
+                return None;
+            }
+            let value = json!({ "present": true, "layout": det.layout.id, "clientW": w, "clientH": h, "cards": cards });
+            Some(Some((sig, value)))
+        })();
+
+        match outcome {
+            Some(Some((sig, value))) => {
+                let _ = app.emit("augment-scan", value);
+                last_sig = sig;
+                miss = 0;
+            }
+            Some(None) => miss = 0, // same confirmed screen still up
+            None => {
+                // Not confirmed this tick — only clear after several consecutive misses.
+                if !last_sig.is_empty() {
+                    miss += 1;
+                    if miss >= MISS_LIMIT {
+                        last_sig.clear();
+                        miss = 0;
+                        let _ = app.emit("augment-scan", json!({ "present": false }));
+                    }
+                }
+            }
         }
-
-        // Signature = layout + per-slot rarity; stable for a given screen, so we OCR only when it
-        // changes (a new augment round) rather than every tick.
-        let sig = format!(
-            "{}|{}",
-            det.layout.id,
-            det.cards.iter().map(|c| format!("{}{}", c.slot, c.rarity)).collect::<Vec<_>>().join(",")
-        );
-        if sig == last_sig {
-            continue; // same screen already shown
-        }
-
-        let cards = scan_cards(&frame, &det, &dict, w, h);
-        let matched = cards.iter().filter(|c| !c["match"].is_null()).count();
-
-        // GATE 2 (the real one): only a frame where OCR matched a known augment/item name is an
-        // actual selection screen (mirrors the validated harness's `cards.some(c => c.name)`).
-        // Zero matches => either a false positive or the cards are still fading in — clear and
-        // retry next tick (don't lock the signature).
-        if matched == 0 {
-            clear(&mut last_sig);
-            continue;
-        }
-
-        let _ = app.emit(
-            "augment-scan",
-            json!({ "present": true, "layout": det.layout.id, "clientW": w, "clientH": h, "cards": cards }),
-        );
-        last_sig = sig;
     }
 }
 

@@ -54,10 +54,16 @@
   const scanScale = $derived(
     scan?.clientW && geo.clientW ? geo.clientW / scan.clientW : 1,
   );
+  // Anchor the chip ABOVE the card (centered on it), so it never covers the card — covering it
+  // would feed the capture loop and make detection flicker. translateY(-100%) puts it above the
+  // card's top edge regardless of the chip's own height.
   function chipStyle(r: { x: number; y: number; w: number; h: number }): string {
     const ml = geo.marginLeft ?? 0;
     const mt = geo.marginTop ?? 0;
-    return `left:${ml + r.x * scanScale}px; top:${mt + r.y * scanScale}px; width:${r.w * scanScale}px; height:${r.h * scanScale}px;`;
+    const cx = ml + (r.x + r.w / 2) * scanScale;
+    const topY = mt + r.y * scanScale;
+    const w = r.w * scanScale;
+    return `left:${cx}px; top:${topY}px; width:${w}px; transform: translate(-50%, calc(-100% - 8px));`;
   }
 
   // ---- Geometry (CSS px within the overlay) ----
@@ -447,7 +453,7 @@
   .chip-meta .tier { font-style: normal; font-weight: 800; }
   .chip-desc { font-size: 11px; line-height: 1.35; color: #c5cdd9; max-height: 180px; overflow-y: auto; }
 
-  .g-bar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 11px; background: rgba(10,13,18,0.82); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.2); }
+  .g-bar { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 11px; background: rgba(10,13,18,0.82); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.2); }
   .g-bar.held { border-color: rgba(43,212,126,0.5); }
   .g-logo { width: 22px; height: 22px; }
   .g-msg { font-size: 12px; font-weight: 600; color: #eef2f7; }
