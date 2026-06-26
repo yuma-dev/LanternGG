@@ -1,6 +1,8 @@
 pub mod augment_cv;
 #[cfg(windows)]
 pub mod augment_ocr;
+#[cfg(windows)]
+mod capture;
 mod lcu;
 mod liveclient;
 mod overlay;
@@ -499,6 +501,52 @@ fn get_prismatic() -> Result<Value, String> {
     serde_json::from_str(PRISMATIC_JSON).map_err(|e| e.to_string())
 }
 
+/// One-shot augment scan: capture the running game window, run the CV+OCR pipeline, and return
+/// the augments/items currently on offer with their static tier + description and on-screen
+/// card rect (client px) for the overlay to anchor chips. Hotkey-triggered — no continuous
+/// capture. Returns `{ present: false }` when no game / no selection screen is visible.
+///
+/// ToS: identification + static (pre-game) tier/description only — never live win rates or
+/// "pick this" suggestions (see docs/ingame-overlay-plan.md).
+#[tauri::command]
+async fn scan_augments() -> Result<Value, String> {
+    #[cfg(windows)]
+    {
+        let hwnd = capture::find_game_window().ok_or("game window not found")?;
+        let (w, h, buf) = capture::capture_window_bgra(hwnd)?;
+        let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
+        let Some(det) = augment_cv::detect_screen(&frame) else {
+            return Ok(json!({ "present": false }));
+        };
+        let dict = augment_cv::Dict::from_json(AUGMENTS_JSON, PRISMATIC_JSON)?;
+        let mut cards = Vec::new();
+        for c in &det.cards {
+            let name_r = augment_cv::name_rect(det.layout, c.slot, w, h);
+            let (cw, ch, crop) = frame.crop_bgra(name_r);
+            let text = augment_ocr::ocr_bgra(cw, ch, &crop).unwrap_or_default();
+            let hit = dict.best_match(&text, Some(&c.rarity));
+            cards.push(json!({
+                "slot": c.slot,
+                "rarity": c.rarity,
+                "cardRect": augment_cv::card_rect(det.layout, c.slot, w, h),
+                "ocr": text,
+                "match": hit,
+            }));
+        }
+        Ok(json!({
+            "present": true,
+            "layout": det.layout.id,
+            "clientW": w,
+            "clientH": h,
+            "cards": cards,
+        }))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("augment scan is Windows-only".into())
+    }
+}
+
 /// Bring the main companion window to the foreground (used by the overlay's "Open" action).
 #[tauri::command]
 fn show_main_window() {
@@ -533,6 +581,7 @@ pub fn run() {
             get_augments,
             get_prismatic,
             apply_build,
+            scan_augments,
             show_main_window,
             overlay::overlay_set_hit_rects,
         ])

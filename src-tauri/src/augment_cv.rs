@@ -160,6 +160,20 @@ pub fn name_rect(layout: &Layout, slot: usize, w: i32, h: i32) -> Rect {
     }
 }
 
+/// Full card bounding box (for anchoring an overlay chip over the whole card, not just the
+/// name band). x spans the framed card; y spans the frame-sample band.
+pub fn card_rect(layout: &Layout, slot: usize, w: i32, h: i32) -> Rect {
+    let b = card_box(layout, slot, w);
+    let y0 = jround(FRAME_Y0 * h as f64);
+    let y1 = jround(FRAME_Y1 * h as f64);
+    Rect {
+        x: b.left,
+        y: y0,
+        w: b.right - b.left,
+        h: y1 - y0,
+    }
+}
+
 // Columns (x) of the vertical frame bars of a card, plus the y range to sample.
 fn frame_sample_region(layout: &Layout, slot: usize, w: i32, h: i32) -> (Vec<i32>, i32, i32) {
     let b = card_box(layout, slot, w);

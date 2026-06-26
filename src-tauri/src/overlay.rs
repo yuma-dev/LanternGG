@@ -306,7 +306,7 @@ fn monitor_work_area(hwnd: windows::Win32::Foundation::HWND) -> Option<windows::
 
 /// PIDs of running processes whose name contains any of `names`.
 #[cfg(windows)]
-fn pids_for(names: &[&str]) -> HashSet<u32> {
+pub(crate) fn pids_for(names: &[&str]) -> HashSet<u32> {
     let mut sys = sysinfo::System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     let mut out = HashSet::new();
@@ -321,7 +321,7 @@ fn pids_for(names: &[&str]) -> HashSet<u32> {
 
 /// First visible, reasonably-sized top-level window owned by one of `pids`.
 #[cfg(windows)]
-fn find_window_for_pids(pids: &HashSet<u32>) -> Option<windows::Win32::Foundation::HWND> {
+pub(crate) fn find_window_for_pids(pids: &HashSet<u32>) -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,

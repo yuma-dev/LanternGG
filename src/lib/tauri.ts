@@ -31,6 +31,34 @@ export function onClientState(cb: (s: ClientState) => void): Promise<UnlistenFn>
   return listen<ClientState>("client-state", (e) => cb(e.payload));
 }
 
+// ----- In-game augment scan (CV+OCR, hotkey-triggered) -----
+export interface AugmentMatch {
+  name: string;
+  kind: "augment" | "item";
+  rarity: string;
+  id: number;
+  slug: string | null;
+  tier: string | null;
+  desc: string | null;
+  how: string;
+}
+export interface ScannedCard {
+  slot: number;
+  rarity: string;
+  cardRect: { x: number; y: number; w: number; h: number }; // client px
+  ocr: string;
+  match: AugmentMatch | null;
+}
+export interface AugmentScan {
+  present: boolean;
+  layout?: "3card" | "2card";
+  clientW?: number;
+  clientH?: number;
+  cards?: ScannedCard[];
+}
+/** One-shot scan of the augment-select screen in the running game. */
+export const scanAugments = () => invoke<AugmentScan>("scan_augments");
+
 // ----- Docked overlay -----
 export interface OverlayTarget {
   present: boolean;
