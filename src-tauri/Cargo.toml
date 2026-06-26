@@ -28,6 +28,11 @@ sysinfo = "0.33"
 base64 = "0.22"
 tokio = { version = "1", features = ["time", "sync"] }
 
+[dev-dependencies]
+# Fixture PNG decode for the augment-CV parity test (tests/augment_cv.rs). Not used
+# in production — the live scan reads raw BGRA from the screen capture, no PNG decode.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 [target.'cfg(windows)'.dependencies]
 # Pinned to the versions Tauri 2.11 already resolves (see Cargo.lock) so the
 # ICoreWebView2* COM types are identical — mismatched `windows` copies cause
@@ -39,5 +44,12 @@ windows = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_HiDpi",
     "Win32_Graphics_Gdi",
+    # WinRT OCR (Windows.Media.Ocr) for the augment scanner — same engine as ocr.ps1.
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Storage_Streams",
+    "Media_Ocr",
 ] }
 

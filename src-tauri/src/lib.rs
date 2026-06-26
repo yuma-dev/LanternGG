@@ -1,3 +1,6 @@
+pub mod augment_cv;
+#[cfg(windows)]
+pub mod augment_ocr;
 mod lcu;
 mod liveclient;
 mod overlay;
