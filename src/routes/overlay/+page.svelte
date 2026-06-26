@@ -81,8 +81,14 @@
   const gbCore = $derived(gbBlock("Core Items"));
   const gbBoots = $derived(gbBlock("Boots"));
   const gbSituational = $derived(gbBlock("Slot Options"));
-  const gbPrismatics = $derived(gbBlock("Prismatic Items").slice(0, 9));
+  const gbPrismatics = $derived(gbBlock("Prismatic Items"));
   const gbSkills = $derived((gameBuild?.skillPriority?.match(/[QWER]/g) ?? []).slice(0, 3));
+  // Per-round item choices (Arena offers item options each round).
+  const gbRounds = $derived(
+    (gameBuild?.itemBlocks ?? [])
+      .filter((bl) => /^Round \d/.test(bl.title))
+      .map((bl) => ({ title: bl.title.replace(" Options", ""), items: bl.items })),
+  );
   const gbAugTiers = $derived.by(() => {
     const g: Record<string, { slug: string; tier: string | null; rarity: string }[]> = {
       prismatic: [], gold: [], silver: [],
@@ -360,7 +366,6 @@
                 </span>
               </div>
             </div>
-            {#if m?.desc}<div class="chip-desc">{m.desc}</div>{/if}
           </div>
         {/each}
       {/if}
@@ -394,25 +399,24 @@
               {:else if mod.id === "augments"}
                 {#each ["prismatic", "gold", "silver"] as rar}
                   {#if gbAugTiers[rar]?.length}
-                    <div class="arow">
-                      <span class="rar-tag" style="color:{RARITY_ACCENT[rar]}">{rar}</span>
-                      <div class="augs">
-                        {#each gbAugTiers[rar].slice(0, 4) as a}
-                          <div class="aug" style="--rar:{RARITY_ACCENT[rar]}" title={a.slug}>
-                            <img src={augIcon(a.slug)} alt={a.slug} />
-                            {#if a.tier}<i class="t" style="color:{tierColor(a.tier)}">{a.tier}</i>{/if}
-                          </div>
-                        {/each}
-                      </div>
+                    <div class="gm-sub" style="color:{RARITY_ACCENT[rar]}">{rar} · {gbAugTiers[rar].length}</div>
+                    <div class="augs">
+                      {#each gbAugTiers[rar] as a}
+                        <div class="aug" style="--rar:{RARITY_ACCENT[rar]}" title={a.slug}>
+                          <img src={augIcon(a.slug)} alt={a.slug} loading="lazy" />
+                          {#if a.tier}<i class="t" style="color:{tierColor(a.tier)}">{a.tier}</i>{/if}
+                        </div>
+                      {/each}
                     </div>
                   {/if}
                 {/each}
               {:else if mod.id === "items"}
-                {#if gbCore.length}<div class="gm-sub">Core</div><div class="items">{#each gbCore as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} />{/each}</div>{/if}
-                {#if gbBoots.length}<div class="gm-sub">Boots</div><div class="items">{#each gbBoots as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} />{/each}</div>{/if}
-                {#if gbSituational.length}<div class="gm-sub">Situational</div><div class="items wrap">{#each gbSituational as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} />{/each}</div>{/if}
+                {#if gbCore.length}<div class="gm-sub">Core</div><div class="items wrap">{#each gbCore as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} loading="lazy" />{/each}</div>{/if}
+                {#if gbBoots.length}<div class="gm-sub">Boots</div><div class="items wrap">{#each gbBoots as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} loading="lazy" />{/each}</div>{/if}
+                {#each gbRounds as r}<div class="gm-sub">{r.title}</div><div class="items wrap">{#each r.items as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} loading="lazy" />{/each}</div>{/each}
+                {#if gbSituational.length}<div class="gm-sub">Situational</div><div class="items wrap">{#each gbSituational as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} loading="lazy" />{/each}</div>{/if}
               {:else if mod.id === "prismatics"}
-                <div class="items wrap">{#each gbPrismatics as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} />{/each}</div>
+                <div class="items wrap">{#each gbPrismatics as id}<img src={lol.itemIcon(id)} alt={lol.itemName(id)} title={lol.itemName(id)} loading="lazy" />{/each}</div>
               {:else if mod.id === "runes"}
                 <div class="strip">
                   {#if gameBuild?.runes}
@@ -660,7 +664,6 @@
   .chip-meta { display: flex; gap: 6px; font-size: 10px; }
   .chip-meta .rar { font-style: normal; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
   .chip-meta .tier { font-style: normal; font-weight: 800; }
-  .chip-desc { font-size: 11px; line-height: 1.35; color: #c5cdd9; max-height: 200px; overflow-y: auto; }
 
   /* Draggable build modules */
   .g-mod { position: absolute; width: fit-content; max-width: 270px; background: rgba(8,11,16,0.92); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); backdrop-filter: blur(14px) saturate(1.15); overflow: hidden; }
@@ -671,7 +674,11 @@
   .gm-title { font-size: 12px; font-weight: 700; }
   .gm-tier { font-style: normal; font-weight: 800; font-size: 11px; }
   .gm-title { margin-right: auto; }
-  .gm-body { padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
+  /* Bounded height + scroll so a module can hold ALL the data (every augment / item / round)
+     without overwhelming the screen — scroll within while holding Tab. */
+  .gm-body { padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; }
+  .gm-body::-webkit-scrollbar { width: 8px; }
+  .gm-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
   .gm-sub { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #8c96a6; }
   .gm-champ { display: flex; align-items: center; gap: 9px; }
   .gm-por { width: 36px; height: 36px; border-radius: 8px; border: 1px solid rgba(43,212,126,0.4); }

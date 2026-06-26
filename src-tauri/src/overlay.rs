@@ -42,6 +42,18 @@ pub fn game_overlay_active() -> bool {
     debug_on() || GAME_SHOWN.load(Ordering::Relaxed)
 }
 
+/// Append a diagnostic line to %TEMP%\lanterngg-overlay.log (and stdout). Lets us debug "the
+/// overlay doesn't show" on machines we can't reach — the file shows whether League windows are
+/// found, the overlay is shown, monitor geometry, etc.
+pub(crate) fn dlog(msg: &str) {
+    println!("{msg}");
+    use std::io::Write;
+    let path = std::env::temp_dir().join("lanterngg-overlay.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
 // Logical-pixel margins the overlay adds around the client rect: room for the logo that
 // straddles the top-left corner and the modules that sit off the right edge.
 const M_LEFT: f64 = 90.0;
@@ -135,6 +147,7 @@ fn tracker_loop(app: AppHandle) {
 
     let mut shown = false;
     let mut ignoring = true; // current click-through state
+    let mut last_diag = Instant::now() - Duration::from_secs(10);
     let mut last_geom: Option<(i32, i32, i32, i32)> = None;
     let mut tick: u64 = 0;
 
@@ -147,6 +160,14 @@ fn tracker_loop(app: AppHandle) {
             }
         }
     }
+
+    // Fresh diagnostic log each run (helps debug "the overlay doesn't show" on other machines).
+    let _ = std::fs::remove_file(std::env::temp_dir().join("lanterngg-overlay.log"));
+    dlog(&format!(
+        "[overlay] tracker start — overlay webview present={}, self_hwnds={}",
+        app.get_webview_window(OVERLAY_LABEL).is_some(),
+        self_hwnds.len()
+    ));
 
     loop {
         tick = tick.wrapping_add(1);
@@ -174,7 +195,7 @@ fn tracker_loop(app: AppHandle) {
                     let _ = overlay.show();
                     let _ = overlay.set_always_on_top(true);
                     shown = true;
-                    println!("[overlay] DEBUG full-screen: covering {ow}x{oh}");
+                    dlog(&format!("[overlay] DEBUG full-screen: covering {ow}x{oh}"));
                 } else if tick.is_multiple_of(64) {
                     let _ = overlay.set_always_on_top(true);
                 }
@@ -212,6 +233,20 @@ fn tracker_loop(app: AppHandle) {
             last_pid_refresh = Instant::now();
         }
 
+        // Periodic state dump so a "the overlay never shows" report has something to read.
+        if last_diag.elapsed() > Duration::from_secs(3) {
+            last_diag = Instant::now();
+            dlog(&format!(
+                "[overlay] state: client_pids={} game_pids={} target={} ctx={} shown={} debug={}",
+                client_pids.len(),
+                game_pids.len(),
+                client.map(|h| format!("{:?}", h.0)).unwrap_or_else(|| "none".into()),
+                context,
+                shown,
+                debug_on()
+            ));
+        }
+
         // --- 1. Make sure we have a live client window to position over ---
         let valid = client
             .map(|h| unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() })
@@ -225,12 +260,12 @@ fn tracker_loop(app: AppHandle) {
                     client = Some(h);
                     context = "game";
                     target_pids = game_pids.clone();
-                    println!("[overlay] found GAME window {:?} (pids={:?})", h.0, game_pids);
+                    dlog(&format!("[overlay] found GAME window {:?} (pids={:?})", h.0, game_pids));
                 } else if let Some(h) = find_window_for_pids(&client_pids) {
                     client = Some(h);
                     context = "client";
                     target_pids = client_pids.clone();
-                    println!("[overlay] found client window {:?} (pids={:?})", h.0, client_pids);
+                    dlog(&format!("[overlay] found client window {:?} (pids={:?})", h.0, client_pids));
                 }
             }
         }
@@ -315,9 +350,9 @@ fn tracker_loop(app: AppHandle) {
                 let _ = overlay.show();
                 let _ = overlay.set_always_on_top(true);
                 if shown {
-                    println!("[overlay] re-shown (OS had hidden it)");
+                    dlog("[overlay] re-shown (OS had hidden it)");
                 } else {
-                    println!("[overlay] shown over client {cw}x{ch} @ ({cl},{ct})");
+                    dlog(&format!("[overlay] shown over client {cw}x{ch} @ ({cl},{ct})"));
                 }
                 shown = true;
             } else if tick.is_multiple_of(64) {
@@ -326,7 +361,7 @@ fn tracker_loop(app: AppHandle) {
         } else if shown {
             let _ = overlay.hide();
             shown = false;
-            println!("[overlay] hidden (client not active)");
+            dlog("[overlay] hidden (client not active)");
         }
         // Let the auto-scan loop know the in-game overlay is up (only in game context).
         set_game_shown(shown && context == "game");

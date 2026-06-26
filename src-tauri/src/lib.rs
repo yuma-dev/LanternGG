@@ -644,7 +644,7 @@ fn auto_scan_loop(app: tauri::AppHandle) {
     // (~2 * 450ms ≈ 0.9s). Detection itself is robust now (chips sit above the cards, so the
     // capture isn't self-occluded), so this can be tighter than before.
     const MISS_LIMIT: u32 = 2;
-    const POLL_MS: u64 = 450;
+    const POLL_MS: u64 = 320;
 
     loop {
         std::thread::sleep(Duration::from_millis(POLL_MS));
@@ -670,11 +670,17 @@ fn auto_scan_loop(app: tauri::AppHandle) {
             // (equal-width, evenly-spaced cards), so a partial/false layout returns None here.
             let det = augment_cv::detect_screen(&frame)?;
 
-            // Signature = layout + per-slot rarity; stable for a screen, so we OCR only on change.
+            // Signature = layout + per-slot rarity + a cheap name-band fingerprint, so we re-OCR
+            // not just when the screen changes but also when a card's text changes (a reroll keeps
+            // the same rarity, so rarity alone would miss it).
             let sig = format!(
                 "{}|{}",
                 det.id,
-                det.cards.iter().map(|c| format!("{}{}", c.slot, c.rarity)).collect::<Vec<_>>().join(",")
+                det.cards
+                    .iter()
+                    .map(|c| format!("{}{}:{}", c.slot, c.rarity, augment_cv::card_fingerprint(&frame, c)))
+                    .collect::<Vec<_>>()
+                    .join(",")
             );
             if sig == last_sig {
                 return Some(None); // same screen already shown

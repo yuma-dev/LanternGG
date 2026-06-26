@@ -163,6 +163,44 @@ pub fn card_rect(card: &Card, w: i32, h: i32) -> Rect {
     }
 }
 
+/// A cheap content fingerprint of a card's name band: an FNV hash of the bright-pixel (white
+/// text) pattern across a coarse grid. Stable for the same augment, changes when the card's text
+/// changes — so a reroll (which keeps the same rarity) is detected even though the layout/rarity
+/// signature is unchanged. The name sits on the dark card body, away from the shimmering border,
+/// so the pattern is stable frame-to-frame.
+pub fn card_fingerprint(f: &Frame, card: &Card) -> u64 {
+    let r = name_rect(card, f.w, f.h);
+    let (cols, rows) = (12i32, 3i32);
+    let mut hash: u64 = 0xcbf29ce484222325; // FNV-1a offset
+    for gy in 0..rows {
+        let y0 = r.y + r.h * gy / rows;
+        let y1 = r.y + r.h * (gy + 1) / rows;
+        for gx in 0..cols {
+            let x0 = r.x + r.w * gx / cols;
+            let x1 = r.x + r.w * (gx + 1) / cols;
+            let (mut bright, mut total) = (0i32, 0i32);
+            let mut y = y0;
+            while y < y1 {
+                let mut x = x0;
+                while x < x1 {
+                    if x >= 0 && x < f.w && y >= 0 && y < f.h {
+                        total += 1;
+                        if lum(f.pixel(x, y)) > 140.0 {
+                            bright += 1;
+                        }
+                    }
+                    x += 3;
+                }
+                y += 3;
+            }
+            // 0..3 bright-fraction bucket per cell (coarse, so shimmer doesn't flip it)
+            let q = if total > 0 { (bright * 4 / total).min(3) as u64 } else { 0 };
+            hash = (hash ^ q).wrapping_mul(0x100000001b3); // FNV-1a prime
+        }
+    }
+    hash
+}
+
 // ---------------------------------------------------------------------------
 // Vision — adaptive card detection from the column brightness profile
 // ---------------------------------------------------------------------------
