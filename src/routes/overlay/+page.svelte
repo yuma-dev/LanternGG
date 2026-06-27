@@ -41,18 +41,32 @@
   // The champion being played (in-game: from the Live Client API; debug: a test champion). Drives
   // the Tab-hold build view and champion-aware augment ranking.
   let gameBuild = $state<Build | null>(null);
+  let gameSlug: string | null = null;
+  let gameStyle = $state("recommended"); // which build style the in-game view shows
   // Fetch the played champion's Arena build (drives the Tab-hold view + augment ranking). Shared by
-  // the overlay-champion event and the on-mount snapshot seed.
-  async function loadGameChampion(slug: string | null) {
+  // the overlay-champion event, the on-mount snapshot seed, and the in-game style chips.
+  async function loadGameChampion(slug: string | null, style?: string) {
+    const slugChanged = slug !== gameSlug;
+    gameSlug = slug;
+    if (style !== undefined) gameStyle = style;
+    else if (slugChanged) gameStyle = "recommended"; // new champion → reset to recommended
     if (!slug) {
       gameBuild = null;
       return;
     }
     try {
-      gameBuild = await getBuild({ champion: slug, mode: "arena" });
+      gameBuild = await getBuild({
+        champion: slug,
+        mode: "arena",
+        style: gameStyle === "recommended" ? null : gameStyle,
+      });
     } catch {
       gameBuild = null;
     }
+  }
+  function setGameStyle(style: string) {
+    if (style === gameStyle || !gameSlug) return;
+    loadGameChampion(gameSlug, style);
   }
   // slug -> this champion's tier for that augment
   const champAug = $derived.by(() => {
@@ -493,6 +507,17 @@
           {/if}
         {/each}
 
+        <!-- Build-style switcher — above the module toggles, only while Tab is held -->
+        {#if gameBuild && gameBuild.availableStyles.length > 1}
+          <div class="g-styles hit">
+            <span class="g-styles-lbl">Style</span>
+            <button class="g-chip" class:on={gameStyle === "recommended"} onclick={() => setGameStyle("recommended")}>Recommended</button>
+            {#each gameBuild.availableStyles.filter((s) => s.param !== "recommended") as s (s.param)}
+              <button class="g-chip" class:on={gameStyle === s.param} onclick={() => setGameStyle(s.param)}>{s.label}</button>
+            {/each}
+          </div>
+        {/if}
+
         <!-- Module toggle chips — bottom-center, only while Tab is held; all off by default -->
         <div class="g-toggles hit">
           {#if buildModules.length}
@@ -776,6 +801,9 @@
   .g-chip:hover { background: rgba(255,255,255,0.12); }
   .g-chip.on { color: #06120c; background: #2bd47e; border-color: #2bd47e; }
   .g-toggle-tip { font-size: 11px; color: #8c96a6; padding: 2px 6px; }
+  /* Style switcher sits just above the module toggles */
+  .g-styles { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 999px; background: rgba(8,11,16,0.86); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.15); max-width: 80vw; overflow-x: auto; }
+  .g-styles-lbl { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #6f7a89; padding-right: 2px; flex: none; }
 
   /* Debug-only HUD (bottom-right, out of the toggle bar's way) */
   .g-hud { position: absolute; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; }

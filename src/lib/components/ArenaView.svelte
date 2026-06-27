@@ -4,6 +4,7 @@
   import type { Augment, Build } from "../types";
   import ChampionHeader from "./ChampionHeader.svelte";
   import StatsStrip from "./StatsStrip.svelte";
+  import StyleChips from "./StyleChips.svelte";
   import AugmentPicker from "./AugmentPicker.svelte";
   import SkillOrder from "./SkillOrder.svelte";
   import SummonerSpells from "./SummonerSpells.svelte";
@@ -38,6 +39,7 @@
 <div class="page">
   <ChampionHeader {build} />
   <StatsStrip {build} />
+  {#if build.availableStyles.length > 1}<StyleChips {build} />{/if}
 
   <div class="card pad0">
     {#if augLoaded}
