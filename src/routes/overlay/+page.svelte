@@ -395,7 +395,7 @@
             style="{chipStyle(c.cardRect)} --rar:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}"
           >
             {#if c.slot === bestSlot}
-              <div class="chip-best">★ Best{gameBuild ? ` for ${gameBuild.champion.name}` : ""}</div>
+              <div class="chip-best">★ Best choice</div>
             {/if}
             <div class="chip-head">
               {#if m?.slug}<img class="chip-icon" src={augIcon(m.slug)} alt={m.name} />{/if}
@@ -705,9 +705,12 @@
   /* Near-invisible opaque pixel (alpha ~2%) to keep DWM compositing the overlay over the game.
      Top-left so it never sits over meaningful HUD; pointer-events:none so it never eats clicks. */
   .occluder { position: fixed; top: 0; left: 0; width: 2px; height: 2px; background: rgba(128,128,128,0.02); pointer-events: none; }
-  .aug-chip { position: absolute; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1.5px solid var(--rar); background: rgba(8,11,16,0.88); box-shadow: 0 8px 24px rgba(0,0,0,0.5); backdrop-filter: blur(8px); overflow: hidden; }
-  .aug-chip.best { border-color: #ffd86b; box-shadow: 0 0 0 1px #ffd86b, 0 10px 26px rgba(0,0,0,0.55); }
-  .chip-best { font-size: 10px; font-weight: 800; letter-spacing: 0.03em; color: #ffd86b; text-transform: uppercase; }
+  /* overflow stays visible so the "best" tab can sit above the card's top edge */
+  .aug-chip { position: absolute; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1.5px solid var(--rar); background: rgba(8,11,16,0.88); box-shadow: 0 8px 24px rgba(0,0,0,0.5); backdrop-filter: blur(8px); }
+  /* square the top-left corner so the gold tab connects flush; gold border merges with the tab */
+  .aug-chip.best { border-color: #ffd86b; box-shadow: 0 0 0 1px #ffd86b, 0 10px 26px rgba(0,0,0,0.55); border-top-left-radius: 0; }
+  /* "Best for X" pulled OUT of the card into a tab attached above the top-left corner */
+  .chip-best { position: absolute; bottom: 100%; left: -1.5px; display: flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 8px 8px 0 0; background: #ffd86b; color: #1a1205; font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
   .chip-head { display: flex; align-items: center; gap: 8px; }
   .chip-icon { width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--rar); flex: none; }
   .chip-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
