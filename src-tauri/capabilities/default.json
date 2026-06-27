@@ -10,6 +10,8 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-set-ignore-cursor-events",
-    "opener:default"
+    "opener:default",
+    "updater:default",
+    "process:default"
   ]
 }

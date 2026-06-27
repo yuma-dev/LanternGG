@@ -9,6 +9,8 @@
   import HomeScreen from "$lib/components/HomeScreen.svelte";
   import ClientBar from "$lib/components/ClientBar.svelte";
   import Settings from "$lib/components/Settings.svelte";
+  import UpdateBanner from "$lib/components/UpdateBanner.svelte";
+  import { updater } from "$lib/updater.svelte";
   import { setOverlayDebug, setOverlayChampion } from "$lib/tauri";
 
   let searchOpen = $state(false);
@@ -39,6 +41,7 @@
   onMount(() => {
     ensureLol();
     app.init();
+    updater.check(true); // silent auto-check; the banner surfaces an available update
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
@@ -101,6 +104,8 @@
 {#if settingsOpen}
   <Settings onClose={() => (settingsOpen = false)} />
 {/if}
+
+<UpdateBanner />
 
 <style>
   .app {

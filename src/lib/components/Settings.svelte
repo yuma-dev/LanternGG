@@ -1,10 +1,16 @@
 <script lang="ts">
+  import { getVersion } from "@tauri-apps/api/app";
   import { getSettings, setSettings, type Settings } from "../tauri";
+  import { updater } from "../updater.svelte";
 
   let { onClose }: { onClose: () => void } = $props();
 
   let s = $state<Settings | null>(null);
   let saving = $state(false);
+  let version = $state("");
+  getVersion()
+    .then((v) => (version = v))
+    .catch(() => {});
 
   getSettings()
     .then((v) => (s = v))
@@ -92,6 +98,36 @@
           {@render toggle("overlayOnClient", "Overlay on the client", "Show the docked overlay over the lobby / champ select.")}
           {@render toggle("overlayInGame", "Overlay in-game", "Show augment chips and build modules during the match.")}
           {@render toggle("autoScanAugments", "Auto-detect augments", "Automatically scan the Arena augment screen (otherwise F8 only).")}
+        </section>
+
+        <section>
+          <div class="shead">
+            <div class="stitle">Updates</div>
+            <div class="ssub">LanternGG updates itself from GitHub — download, install, restart.</div>
+          </div>
+          <div class="upd">
+            <div class="rtext">
+              <div class="rlabel">
+                {#if updater.status === "available"}
+                  Update {updater.available?.version} available
+                {:else if updater.status === "downloading"}
+                  Downloading… {updater.total ? Math.round((updater.downloaded / updater.total) * 100) : 0}%
+                {:else if updater.status === "installing"}
+                  Restarting…
+                {:else}
+                  LanternGG {version}
+                {/if}
+              </div>
+              <div class="rdesc">{updater.message ?? "Up to date as of last check."}</div>
+            </div>
+            {#if updater.status === "available"}
+              <button class="upd-btn cta" disabled={updater.busy} onclick={() => updater.install()}>Update now</button>
+            {:else}
+              <button class="upd-btn" disabled={updater.busy} onclick={() => updater.check(false)}>
+                {updater.status === "checking" ? "Checking…" : "Check for updates"}
+              </button>
+            {/if}
+          </div>
         </section>
       </div>
     {/if}
@@ -257,5 +293,35 @@
   }
   .row.danger .sw.on .knob {
     background: #e5616b;
+  }
+  .upd {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 9px 8px;
+  }
+  .upd-btn {
+    flex: none;
+    border: 1px solid var(--line-3);
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 8px 13px;
+    border-radius: 8px;
+    transition:
+      border-color 0.12s,
+      background 0.12s;
+  }
+  .upd-btn:hover:not(:disabled) {
+    border-color: #2a3a4a;
+    color: var(--text);
+  }
+  .upd-btn:disabled {
+    opacity: 0.6;
+  }
+  .upd-btn.cta {
+    background: var(--green);
+    border-color: var(--green);
+    color: #06120c;
   }
 </style>
