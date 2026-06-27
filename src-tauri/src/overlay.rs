@@ -247,16 +247,22 @@ fn tracker_loop(app: AppHandle) {
             ));
         }
 
-        // --- 1. Make sure we have a live client window to position over ---
+        // --- 1. Make sure we have a live window to position over ---
+        // The in-game window ALWAYS takes priority over the client: if League is in a game but
+        // we're still tracking a client window, switch to the game — even when that client window
+        // is still valid. On multi-monitor / "don't minimize client during game" setups the client
+        // window stays visible the whole game, so the old behavior (only look for the game once the
+        // client handle became invalid) left the overlay glued to the background client and it never
+        // appeared in-game.
         let valid = client
             .map(|h| unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() })
             .unwrap_or(false);
-        if !valid {
-            client = None;
-            if last_rescan.elapsed() > Duration::from_millis(1000) {
-                last_rescan = Instant::now();
-                // Prefer the in-game window; fall back to the champ-select client.
-                if let Some(h) = find_window_for_pids(&game_pids) {
+        let want_game = !game_pids.is_empty() && context != "game";
+        if (!valid || want_game) && last_rescan.elapsed() > Duration::from_millis(1000) {
+            last_rescan = Instant::now();
+            if let Some(h) = find_window_for_pids(&game_pids) {
+                // Game window found — dock to it (priority over any client window).
+                if !valid || context != "game" {
                     client = Some(h);
                     context = "game";
                     target_pids = game_pids.clone();
@@ -265,7 +271,12 @@ fn tracker_loop(app: AppHandle) {
                     // composites over it (no-op after the first successful run). Takes effect on
                     // the game's next launch, so it's a one-time fix that sticks.
                     crate::fsopt::ensure_disabled();
-                } else if let Some(h) = find_window_for_pids(&client_pids) {
+                }
+            } else if !valid {
+                // No game window yet and our client handle is gone — (re)acquire the client window.
+                // (Never null a still-valid client just because the game has no window yet.)
+                client = None;
+                if let Some(h) = find_window_for_pids(&client_pids) {
                     client = Some(h);
                     context = "client";
                     target_pids = client_pids.clone();
