@@ -15,7 +15,7 @@ export interface StyleOpt {
   label: string;
 }
 
-/** Raw rune page as harvested: ids only (enriched to icons/names by lol.ts). */
+/** Raw rune page as fetched: ids only (enriched to icons/names by lol.ts). */
 export interface RunePage {
   primaryStyleId: number;
   subStyleId: number;

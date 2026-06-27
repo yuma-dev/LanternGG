@@ -18,7 +18,7 @@
   const elixirs = $derived(block("Elixirs"));
   const trinkets = $derived(block("Trinkets"));
 
-  // other blocks the scraper may emit that we don't have a dedicated card for
+  // other blocks the data source may emit that we don't have a dedicated card for
   const KNOWN = new Set([
     "Core Items",
     "Item Build Order",

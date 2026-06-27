@@ -6,7 +6,7 @@
     if (!c.connected) return { dot: "#5b6573", pulse: false, label: "Disconnected", sub: "Waiting for League…" };
     const a = c.autoApply;
     if (a.status === "scraping")
-      return { dot: "#7c9cff", pulse: true, label: "Scraping", sub: a.message ?? "Fetching build" };
+      return { dot: "#7c9cff", pulse: true, label: "Loading", sub: a.message ?? "Fetching build" };
     if (a.status === "applied")
       return { dot: "#1fd187", pulse: true, label: "Applied", sub: a.lastChampion?.name ?? "" };
     if (a.status === "error")

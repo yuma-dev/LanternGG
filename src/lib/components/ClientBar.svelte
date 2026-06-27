@@ -16,7 +16,7 @@
 
   const statusText = $derived.by(() => {
     if (applyStatus.msg) return applyStatus.msg;
-    if (c.autoApply.status === "scraping") return "Importing build…";
+    if (c.autoApply.status === "scraping") return "Loading build…";
     if (outOfSync) return "Not applied in-game yet";
     if (app.appliedSig !== null) return `Applied · ${styleLabel}`;
     if (c.phase === "ChampSelect") return "Champ select";
