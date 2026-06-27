@@ -83,6 +83,17 @@ pub fn open_overlay(app: &AppHandle) -> tauri::Result<()> {
     }
     let win = WebviewWindowBuilder::new(app, OVERLAY_LABEL, WebviewUrl::App("overlay".into()))
         .title("LanternGG Overlay")
+        // Disable Chromium's native window occlusion calc for THIS webview. When a foreground
+        // fullscreen/borderless game is on the same monitor, that heuristic marks the overlay as
+        // "occluded" and halts its renderer — so the window stays topmost + `shown=true` but paints
+        // nothing. It's GPU/driver/timing dependent (shows on one borderless machine, blank on the
+        // next), which is exactly the "overlay is up but invisible in-game" report. We keep Tauri's
+        // default `msWebView2UseVisualHostingForRootView` disable (needed for transparency) and add
+        // `CalculateNativeWinOcclusion` to the same list. Overlay-only: the navigating scraper
+        // webview must NOT get custom args (breaks navigation in this wry version — see docs).
+        .additional_browser_args(
+            "--disable-features=msWebView2UseVisualHostingForRootView,CalculateNativeWinOcclusion",
+        )
         .inner_size(600.0, 400.0)
         .position(-10000.0, -10000.0) // parked offscreen until first placement
         .decorations(false)
