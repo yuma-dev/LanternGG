@@ -4,7 +4,7 @@
   import { minimizeWindow, toggleMaximize, closeWindow } from "../tauri";
   import ClientStatus from "./ClientStatus.svelte";
 
-  let { onSearch }: { onSearch: () => void } = $props();
+  let { onSearch, onSettings }: { onSearch: () => void; onSettings: () => void } = $props();
 </script>
 
 <div class="titlebar" data-tauri-drag-region>
@@ -30,6 +30,14 @@
       {app.champion?.name ?? "Search champion"}
     </button>
     <ClientStatus />
+    <button class="gear" onclick={onSettings} aria-label="Settings" title="Settings">
+      <svg width="17" height="17" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3.2" />
+        <path
+          d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1l-.4-2.5h-3.8l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h3.8l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4z"
+        />
+      </svg>
+    </button>
     <div class="winctl">
       <button onclick={minimizeWindow} aria-label="Minimize"
         ><svg width="11" height="11" viewBox="0 0 11 11"><line x1="1" y1="6" x2="10" y2="6" /></svg
@@ -145,6 +153,28 @@
   .search .ic {
     color: var(--green);
     font-size: 14px;
+  }
+  .gear {
+    width: 34px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+    color: var(--muted);
+    transition:
+      background 0.12s,
+      color 0.12s;
+  }
+  .gear svg {
+    stroke: currentColor;
+    stroke-width: 1.6;
+    fill: none;
+    stroke-linejoin: round;
+  }
+  .gear:hover {
+    background: #1a212a;
+    color: var(--text);
   }
   .winctl {
     display: flex;

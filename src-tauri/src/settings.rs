@@ -1,0 +1,108 @@
+//! Persistent user settings (toggles) for the standalone app.
+//!
+//! Stored as JSON in the app config dir and mirrored in a process-global so the orchestrator, the
+//! overlay tracker, and the auto-scan loop can read them cheaply on their hot paths. New fields are
+//! forward-compatible: `#[serde(default)]` fills anything missing from a file written by an older
+//! build, so adding a toggle never invalidates a user's saved settings.
+
+use serde::{Deserialize, Serialize};
+use std::sync::{Mutex, OnceLock};
+use tauri::Manager;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    /// Automatically apply the locked champion's build on champ-select lock.
+    pub auto_apply: bool,
+    /// Which parts of a build get imported (applies to BOTH auto-apply and the manual Re-apply).
+    pub import_runes: bool,
+    pub import_items: bool,
+    pub import_spells: bool,
+    /// Delete every OTHER app's on-disk item set (Blitz, OP.GG, your own) so ours is guaranteed the
+    /// focused one in the in-game shop. Destructive — off by default; ours already sorts to the top
+    /// via `priority`, this is the belt-and-suspenders guarantee + shop cleanup.
+    pub clear_other_item_sets: bool,
+    /// Show the docked overlay over the League client (lobby / champ select).
+    pub overlay_on_client: bool,
+    /// Show the overlay in-game (Arena augment chips + draggable build modules).
+    pub overlay_in_game: bool,
+    /// Automatically detect Arena augments on the selection screen (vs. F8 manual scan only).
+    pub auto_scan_augments: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            auto_apply: true,
+            import_runes: true,
+            import_items: true,
+            import_spells: true,
+            clear_other_item_sets: false,
+            overlay_on_client: true,
+            overlay_in_game: true,
+            auto_scan_augments: true,
+        }
+    }
+}
+
+fn cell() -> &'static Mutex<Settings> {
+    static C: OnceLock<Mutex<Settings>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(Settings::default()))
+}
+
+/// A clone of the current settings.
+pub fn get() -> Settings {
+    cell().lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+fn set_inner(s: Settings) {
+    if let Ok(mut g) = cell().lock() {
+        *g = s;
+    }
+}
+
+// Cheap single-flag reads for the hot loops (overlay tracker / auto-scan) that don't want to clone.
+pub fn overlay_on_client() -> bool {
+    cell().lock().map(|s| s.overlay_on_client).unwrap_or(true)
+}
+pub fn overlay_in_game() -> bool {
+    cell().lock().map(|s| s.overlay_in_game).unwrap_or(true)
+}
+pub fn auto_scan_augments() -> bool {
+    cell().lock().map(|s| s.auto_scan_augments).unwrap_or(true)
+}
+
+fn file_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+}
+
+/// Load settings from disk into the global (no-op when the file is missing/invalid → defaults).
+pub fn load(app: &tauri::AppHandle) {
+    if let Some(p) = file_path(app) {
+        if let Ok(txt) = std::fs::read_to_string(&p) {
+            match serde_json::from_str::<Settings>(&txt) {
+                Ok(s) => {
+                    set_inner(s);
+                    println!("[settings] loaded {}", p.display());
+                }
+                Err(e) => println!("[settings] parse failed ({e}); using defaults"),
+            }
+        }
+    }
+}
+
+/// Update the global and persist the given settings to disk.
+pub fn save(app: &tauri::AppHandle, s: Settings) {
+    set_inner(s.clone());
+    if let Some(p) = file_path(app) {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match serde_json::to_string_pretty(&s) {
+            Ok(txt) => {
+                let _ = std::fs::write(&p, txt);
+            }
+            Err(e) => println!("[settings] serialize failed: {e}"),
+        }
+    }
+}

@@ -8,9 +8,11 @@
   import ArenaView from "$lib/components/ArenaView.svelte";
   import HomeScreen from "$lib/components/HomeScreen.svelte";
   import ClientBar from "$lib/components/ClientBar.svelte";
+  import Settings from "$lib/components/Settings.svelte";
   import { setOverlayDebug, setOverlayChampion } from "$lib/tauri";
 
   let searchOpen = $state(false);
+  let settingsOpen = $state(false);
 
   // Debug: render the in-game overlay over the whole screen (no League needed) to test it against
   // an Arena VOD. Hidden behind a keyboard shortcut (Ctrl+Shift+D) rather than a visible button.
@@ -46,7 +48,7 @@
 </script>
 
 <div class="app">
-  <TitleBar onSearch={() => (searchOpen = true)} />
+  <TitleBar onSearch={() => (searchOpen = true)} onSettings={() => (settingsOpen = true)} />
 
   <div class="content">
     <div class="inner">
@@ -94,6 +96,10 @@
 
 {#if searchOpen}
   <ChampionSearch onClose={() => (searchOpen = false)} />
+{/if}
+
+{#if settingsOpen}
+  <Settings onClose={() => (settingsOpen = false)} />
 {/if}
 
 <style>

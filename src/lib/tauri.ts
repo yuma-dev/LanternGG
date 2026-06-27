@@ -31,6 +31,24 @@ export function onClientState(cb: (s: ClientState) => void): Promise<UnlistenFn>
   return listen<ClientState>("client-state", (e) => cb(e.payload));
 }
 
+// ----- User settings (toggles, persisted to the app config dir) -----
+export interface Settings {
+  // Auto-import on champ-select lock
+  autoApply: boolean;
+  // Which parts of a build get imported (auto AND manual apply)
+  importRunes: boolean;
+  importItems: boolean;
+  importSpells: boolean;
+  // Delete every other app's on-disk item set so ours is guaranteed focused (destructive)
+  clearOtherItemSets: boolean;
+  // Overlay
+  overlayOnClient: boolean;
+  overlayInGame: boolean;
+  autoScanAugments: boolean;
+}
+export const getSettings = () => invoke<Settings>("get_settings");
+export const setSettings = (settings: Settings) => invoke("set_settings", { settings });
+
 // ----- In-game augment scan (CV+OCR, hotkey-triggered) -----
 export interface AugmentMatch {
   name: string;

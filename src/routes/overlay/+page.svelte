@@ -159,6 +159,20 @@
       g[k].sort((x, y) => (TIER_RANK[x.tier ?? "D"] ?? 9) - (TIER_RANK[y.tier ?? "D"] ?? 9));
     return g;
   });
+  // slug -> rank within its rarity (best tier first, matching gbAugTiers), so augment chips can
+  // show "#N" just like the prismatic items do.
+  const augRankBySlug = $derived.by(() => {
+    const m = new Map<string, { rank: number; total: number }>();
+    for (const rar of Object.keys(gbAugTiers)) {
+      const list = gbAugTiers[rar];
+      list.forEach((a, i) => m.set(a.slug, { rank: i + 1, total: list.length }));
+    }
+    return m;
+  });
+  // Unified "#N of M" rank for a detected card: prismatic-item rank if it's an item, else the
+  // augment's rank within its rarity.
+  const cardRank = (m: any): { rank: number; total: number } | null =>
+    itemRank(m?.id) ?? (m?.slug ? (augRankBySlug.get(m.slug) ?? null) : null);
 
   // Which modules have content to show (each is its own draggable card).
   const buildModules = $derived.by(() => {
@@ -414,7 +428,7 @@
         {#each scan.cards.filter((c) => c.match) as c (c.slot)}
           {@const m = c.match}
           {@const t = cardTier(m)}
-          {@const ir = itemRank(m?.id)}
+          {@const rk = cardRank(m)}
           <div
             class="aug-chip"
             class:best={c.slot === bestSlot}
@@ -430,7 +444,7 @@
                 <span class="chip-meta">
                   <i class="rar" style="color:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}">{c.rarity}</i>
                   {#if t}<i class="tier" style="color:{tierColor(t)}">{t}</i>{/if}
-                  {#if ir}<i class="rank" title="ranked #{ir.rank} of {ir.total} for this champion">#{ir.rank}{#if ir.best}<b class="bestpill">BEST</b>{/if}</i>{/if}
+                  {#if rk}<i class="rank" title="ranked #{rk.rank} of {rk.total} for this champion">#{rk.rank}</i>{/if}
                 </span>
               </div>
             </div>
@@ -756,7 +770,6 @@
   .chip-meta .rar { font-style: normal; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
   .chip-meta .tier { font-style: normal; font-weight: 800; }
   .chip-meta .rank { font-style: normal; font-weight: 700; color: #8794a4; display: inline-flex; align-items: center; gap: 4px; }
-  .chip-meta .rank .bestpill { font-size: 8px; font-weight: 800; letter-spacing: 0.04em; color: #0b1016; background: #ffd86b; border-radius: 3px; padding: 0 3px; }
 
   /* Draggable build modules */
   .g-mod { position: absolute; width: fit-content; max-width: 270px; background: rgba(8,11,16,0.92); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); backdrop-filter: blur(14px) saturate(1.15); overflow: hidden; }

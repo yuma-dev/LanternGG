@@ -149,15 +149,16 @@ fn tracker_loop(app: AppHandle) {
     let mut ignoring = true; // current click-through state
     let mut last_diag = Instant::now() - Duration::from_secs(10);
     let mut last_geom: Option<(i32, i32, i32, i32)> = None;
+    let mut last_fgw: isize = 0; // previous foreground window (re-raise on change)
     let mut tick: u64 = 0;
 
-    // Our own window handles (for the foreground test — clicking a card must not hide us).
+    // Our own overlay handle (for the foreground test — clicking a card must not hide us).
+    // Only the overlay itself counts: the standalone "main" window must NOT keep the overlay
+    // shown, otherwise focusing the companion app leaves the overlay floating over it.
     let mut self_hwnds: Vec<isize> = Vec::new();
-    for label in [OVERLAY_LABEL, "main"] {
-        if let Some(w) = app.get_webview_window(label) {
-            if let Ok(h) = w.hwnd() {
-                self_hwnds.push(h.0 as isize);
-            }
+    if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
+        if let Ok(h) = w.hwnd() {
+            self_hwnds.push(h.0 as isize);
         }
     }
 
@@ -324,8 +325,16 @@ fn tracker_loop(app: AppHandle) {
             GetWindowThreadProcessId(fgw, Some(&mut p));
             p
         };
-        let active = (fg_pid != 0 && target_pids.contains(&fg_pid))
-            || self_hwnds.contains(&(fgw.0 as isize));
+        // Honor the per-context overlay toggles: the client overlay and the in-game overlay can be
+        // turned off independently in settings.
+        let context_enabled = if context == "game" {
+            crate::settings::overlay_in_game()
+        } else {
+            crate::settings::overlay_on_client()
+        };
+        let active = context_enabled
+            && ((fg_pid != 0 && target_pids.contains(&fg_pid))
+                || self_hwnds.contains(&(fgw.0 as isize)));
 
         // Work area (screen minus taskbar) of the monitor the client sits on, so the page can
         // keep its modules on-screen.
@@ -355,12 +364,16 @@ fn tracker_loop(app: AppHandle) {
         }
 
         if active {
-            // Re-show if we think it's shown but the OS actually hid it, and periodically
-            // re-assert topmost so a focus / Z-order shuffle can never bury it behind the client.
+            // Re-show if we think it's shown but the OS actually hid it, and re-assert topmost
+            // so a focus / Z-order shuffle can never bury it behind the client. The client
+            // window can itself be topmost; when it gets raised on focus it lands above us, so
+            // we re-assert the moment the foreground window changes (e.g. tabbing back into the
+            // client) rather than waiting on the periodic safety-net tick.
             let os_visible = overlay
                 .hwnd()
                 .map(|h| unsafe { IsWindowVisible(h).as_bool() })
                 .unwrap_or(false);
+            let fg_changed = (fgw.0 as isize) != last_fgw;
             if !shown || !os_visible {
                 let _ = overlay.show();
                 let _ = overlay.set_always_on_top(true);
@@ -370,7 +383,7 @@ fn tracker_loop(app: AppHandle) {
                     dlog(&format!("[overlay] shown over client {cw}x{ch} @ ({cl},{ct})"));
                 }
                 shown = true;
-            } else if tick.is_multiple_of(64) {
+            } else if fg_changed || tick.is_multiple_of(16) {
                 let _ = overlay.set_always_on_top(true);
             }
         } else if shown {
@@ -378,6 +391,7 @@ fn tracker_loop(app: AppHandle) {
             shown = false;
             dlog("[overlay] hidden (client not active)");
         }
+        last_fgw = fgw.0 as isize;
         // Let the auto-scan loop know the in-game overlay is up (only in game context).
         set_game_shown(shown && context == "game");
 

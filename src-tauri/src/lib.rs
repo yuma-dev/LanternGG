@@ -13,6 +13,7 @@ mod lcu;
 mod liveclient;
 mod overlay;
 mod riotdata;
+mod settings;
 
 use riotdata::RiotData;
 use serde_json::{json, Value};
@@ -211,6 +212,107 @@ fn build_item_blocks(b: &Value) -> Vec<(String, Vec<i64>)> {
         .unwrap_or_default()
 }
 
+/// Write our build as an item set into the on-disk `Config` files the in-game shop actually reads,
+/// and (optionally) clear the sets other apps left behind.
+///
+/// The in-game shop does NOT read the LCU account store — it reads item-set JSON files under the
+/// install's `Config` dir and shows, as the auto-selected set, the top one sorted by `priority`
+/// then `sortrank` among those matching the champion + map. Other apps (Blitz, OP.GG) win that
+/// slot by dropping `priority:true` files in `Config/Global/Recommended`. So we do the same: write
+/// ours into `Global/Recommended` with `priority:true` + a `sortrank` above theirs.
+///
+/// `wipe_others` (the `clearOtherItemSets` setting, off by default) controls whether we also DELETE
+/// every other app's set. When off we only remove our own previous copies (never a duplicate of
+/// ours) and leave Blitz/OP.GG/your own sets alone — ours still wins focus via the higher sortrank.
+#[cfg(windows)]
+fn write_disk_item_set(
+    install: &std::path::Path,
+    internal_name: &str,
+    title: &str,
+    champ_id: i64,
+    map_id: i64,
+    blocks: &[(String, Vec<i64>)],
+    wipe_others: bool,
+) -> std::io::Result<()> {
+    use std::fs;
+    let config = install.join("Config");
+
+    // Delete every *.json in a directory (ignores a missing dir).
+    let clear_all = |dir: &std::path::Path| {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.extension().map(|x| x.eq_ignore_ascii_case("json")).unwrap_or(false) {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+    };
+    // Delete only OUR sets in a directory — files whose JSON title looks like "Champ · Mode · Style"
+    // (two " · " separators). Leaves every other app's set untouched.
+    let clear_ours = |dir: &std::path::Path| {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if !p.extension().map(|x| x.eq_ignore_ascii_case("json")).unwrap_or(false) {
+                    continue;
+                }
+                let ours = fs::read_to_string(&p)
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .and_then(|v| v.get("title").and_then(|t| t.as_str()).map(|s| s.matches(" · ").count() >= 2))
+                    .unwrap_or(false);
+                if ours {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+    };
+
+    // 1. Remove our own previously-written copies (the LCU may have synced one into the champion
+    //    folder; we keep a single Global file) so we never show a duplicate of ourselves.
+    let champ_dir = config.join("Champions").join(internal_name).join("Recommended");
+    clear_ours(&champ_dir);
+
+    // 2. Write ours into Global/Recommended — the exact location + shape Blitz/OP.GG use, proven to
+    //    surface AND auto-select. `championKey` scopes it to this champion; `priority:true` + a
+    //    `sortrank` above theirs wins the focused slot. When the user opted into the aggressive
+    //    cleanup, also wipe every other app's set here and in the champion folder.
+    let global = config.join("Global").join("Recommended");
+    fs::create_dir_all(&global)?;
+    if wipe_others {
+        clear_all(&global);
+        clear_all(&champ_dir);
+    } else {
+        clear_ours(&global);
+    }
+
+    let blocks_json: Vec<Value> = blocks
+        .iter()
+        .filter(|(_, ids)| !ids.is_empty())
+        .map(|(label, ids)| {
+            let items: Vec<Value> =
+                ids.iter().map(|id| json!({ "id": id.to_string(), "count": 1 })).collect();
+            json!({ "type": label, "items": items })
+        })
+        .collect();
+
+    let set = json!({
+        "title": title,
+        "championKey": internal_name,  // legacy disk-format scoping (what Blitz uses)
+        "associatedChampions": [champ_id],
+        "associatedMaps": [map_id],
+        "map": "any",
+        "mode": "any",
+        "type": "custom",
+        "priority": true,              // the field that makes the shop auto-select ours
+        "sortrank": 1_000_000_001i64,  // just above Blitz's 1_000_000_000 so we win the slot
+        "startedFrom": "blank",
+        "blocks": blocks_json,
+    });
+    fs::write(global.join("LanternGG.json"), serde_json::to_vec_pretty(&set)?)
+}
+
 
 /// The local player's LOCKED-IN champion (0 until they actually lock). We intentionally
 /// ignore `championPickIntent` (hover) here so merely hovering never triggers an auto-PUSH.
@@ -272,62 +374,87 @@ fn style_label(build: &Value) -> String {
         })
 }
 
-/// Push a scraped build into the client: rune page (active), item set (scoped), spells.
-/// Returns `{ runes, items, spells }` flags for what landed (spells only apply in champ select).
-async fn push_build(conn: &lcu::Lcu, build: &Value, champ_id: i64, name: &str, mode: &str, map_id: i64) -> Value {
+/// Which parts of a build to import, resolved from the user's settings. Applies to both the
+/// auto-apply orchestrator and the manual Re-apply command.
+#[derive(Clone, Copy)]
+struct ApplyFlags {
+    runes: bool,
+    items: bool,
+    spells: bool,
+    clear_other_item_sets: bool,
+}
+impl ApplyFlags {
+    fn from_settings(s: &settings::Settings) -> Self {
+        Self {
+            runes: s.import_runes,
+            items: s.import_items,
+            spells: s.import_spells,
+            clear_other_item_sets: s.clear_other_item_sets,
+        }
+    }
+}
+
+/// Push a scraped build into the client: rune page (active, via LCU), item set (written to the
+/// on-disk Config files the in-game shop reads, with `priority` so it auto-selects), and spells.
+/// Each category is gated by `flags`. Returns `{ runes, items, spells }` flags for what landed
+/// (spells only apply in champ select). A disabled category is simply skipped (returns false).
+async fn push_build(conn: &lcu::Lcu, build: &Value, champ_id: i64, name: &str, mode: &str, map_id: i64, flags: ApplyFlags) -> Value {
     let title = format!("{name} · {} · {}", mode_label(mode), style_label(build));
     let (mut runes_ok, mut items_ok, mut spells_ok) = (false, false, false);
 
-    if let Some(r) = build.get("runes").filter(|r| !r.is_null()) {
-        let p = r.get("primaryStyleId").and_then(|v| v.as_i64()).unwrap_or(0);
-        let s = r.get("subStyleId").and_then(|v| v.as_i64()).unwrap_or(0);
-        let perks: Vec<i64> = r.get("selectedPerkIds").and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
-        if perks.len() == 9 {
-            match conn.push_rune_page(&title, p, s, &perks).await {
-                Ok(_) => { runes_ok = true; println!("[push] runes active: {title}"); }
-                Err(e) => println!("[push] runes FAILED: {e}"),
+    if flags.runes {
+        if let Some(r) = build.get("runes").filter(|r| !r.is_null()) {
+            let p = r.get("primaryStyleId").and_then(|v| v.as_i64()).unwrap_or(0);
+            let s = r.get("subStyleId").and_then(|v| v.as_i64()).unwrap_or(0);
+            let perks: Vec<i64> = r.get("selectedPerkIds").and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            if perks.len() == 9 {
+                match conn.push_rune_page(&title, p, s, &perks).await {
+                    Ok(_) => { runes_ok = true; println!("[push] runes active: {title}"); }
+                    Err(e) => println!("[push] runes FAILED: {e}"),
+                }
+            } else {
+                println!("[push] runes absent in scrape (mode={mode})");
             }
         } else {
             println!("[push] runes absent in scrape (mode={mode})");
         }
-    } else {
-        println!("[push] runes absent in scrape (mode={mode})");
     }
 
-    let blocks = build_item_blocks(build);
-    println!("[push] item blocks: {:?}", blocks.iter().map(|(t, ids)| format!("{t}({})", ids.len())).collect::<Vec<_>>());
-    if let Ok(summ) = conn.current_summoner().await {
-        if let Some(sid) = summ.get("summonerId").and_then(|v| v.as_i64()) {
-            match conn.push_item_set(sid, &title, &[champ_id], &[map_id], &blocks).await {
-                Ok(_) => { items_ok = true; println!("[push] item set: {} blocks (champ={champ_id} map={map_id})", blocks.len()); }
-                Err(e) => println!("[push] item set FAILED: {e}"),
+    if flags.items {
+        let blocks = build_item_blocks(build);
+        println!("[push] item blocks: {:?}", blocks.iter().map(|(t, ids)| format!("{t}({})", ids.len())).collect::<Vec<_>>());
+        // Remove our own set from the LCU account store first (non-destructive: keeps the user's own
+        // sets) so the client never re-syncs a stale copy of ours onto disk as a duplicate. Then
+        // write to the on-disk Config files the in-game shop reads — the only place `priority` (what
+        // auto-selects ours) is honored.
+        if let Ok(summ) = conn.current_summoner().await {
+            if let Some(sid) = summ.get("summonerId").and_then(|v| v.as_i64()) {
+                let _ = conn.clear_item_sets(sid).await;
             }
-            // VERIFY: read the sets back so we can see how the client stored/scoped ours.
-            if let Ok(back) = conn.get(&format!("/lol-item-sets/v1/item-sets/{sid}/sets")).await {
-                if let Some(sets) = back.get("itemSets").and_then(|v| v.as_array()) {
-                    for s in sets {
-                        let t = s.get("title").and_then(|x| x.as_str()).unwrap_or("");
-                        if t.matches(" · ").count() >= 2 {
-                            let nb = s.get("blocks").and_then(|b| b.as_array()).map(|a| a.len()).unwrap_or(0);
-                            println!("[push][verify] '{t}' maps={} champs={} blocks={nb}",
-                                s.get("associatedMaps").map(|v| v.to_string()).unwrap_or_default(),
-                                s.get("associatedChampions").map(|v| v.to_string()).unwrap_or_default());
-                        }
-                    }
+        }
+        #[cfg(windows)]
+        match (lcu::install_dir(), riotdata::load().await.ok().and_then(|rd| rd.champ_key_to_internal.get(&champ_id).cloned())) {
+            (Some(install), Some(internal)) => {
+                match write_disk_item_set(&install, &internal, &title, champ_id, map_id, &blocks, flags.clear_other_item_sets) {
+                    Ok(_) => { items_ok = true; println!("[push] item set on disk: {internal}/Recommended ({} blocks, champ={champ_id} map={map_id}, wipe_others={})", blocks.len(), flags.clear_other_item_sets); }
+                    Err(e) => println!("[push] item set disk write FAILED: {e}"),
                 }
             }
+            (install, internal) => println!("[push] item set skipped (install_dir={}, internal_name={})", install.is_some(), internal.is_some()),
         }
     }
 
     // Summoner spells (champ select only — fails gracefully otherwise).
-    if let (Ok(rd), Some(spells)) = (riotdata::load().await, build.get("summonerSpells").and_then(|v| v.as_array())) {
-        let keys: Vec<i64> = spells.iter()
-            .filter_map(|s| s.as_str()).filter_map(|n| rd.spell_name_to_key.get(n).copied()).collect();
-        if keys.len() == 2 {
-            match conn.set_summoner_spells(keys[0], keys[1]).await {
-                Ok(_) => { spells_ok = true; println!("[push] spells set: {keys:?}"); }
-                Err(e) => println!("[push] spells FAILED: {e}"),
+    if flags.spells {
+        if let (Ok(rd), Some(spells)) = (riotdata::load().await, build.get("summonerSpells").and_then(|v| v.as_array())) {
+            let keys: Vec<i64> = spells.iter()
+                .filter_map(|s| s.as_str()).filter_map(|n| rd.spell_name_to_key.get(n).copied()).collect();
+            if keys.len() == 2 {
+                match conn.set_summoner_spells(keys[0], keys[1]).await {
+                    Ok(_) => { spells_ok = true; println!("[push] spells set: {keys:?}"); }
+                    Err(e) => println!("[push] spells FAILED: {e}"),
+                }
             }
         }
     }
@@ -452,6 +579,13 @@ async fn orchestrate() {
             continue; // nothing to push
         }
 
+        // Respect the auto-apply master toggle. We don't mark last_pushed, so flipping it back on
+        // mid-champ-select applies on the next poll.
+        let cfg = settings::get();
+        if !cfg.auto_apply {
+            continue;
+        }
+
         let Some(rd) = rd else { continue; };
         let Some(slug) = rd.champ_key_to_slug.get(&champ_id).cloned() else { continue; };
         let name = rd.champ_key_to_name.get(&champ_id).cloned().unwrap_or_else(|| slug.clone());
@@ -468,7 +602,7 @@ async fn orchestrate() {
         match fetch_build(&slug, mode, "recommended").await {
             Some(build) => {
                 println!("[orch] fetched in {}ms; pushing…", started.elapsed().as_millis());
-                let applied = push_build(conn, &build, champ_id, &name, mode, map_id).await;
+                let applied = push_build(conn, &build, champ_id, &name, mode, map_id, ApplyFlags::from_settings(&cfg)).await;
                 last_pushed = champ_id;
                 auto = json!({ "status": "applied", "lastChampion": locked_ref.clone(), "applied": applied,
                     "message": format!("{name} · {} · Recommended", mode_label(mode)) });
@@ -681,8 +815,9 @@ fn auto_scan_loop(app: tauri::AppHandle) {
     loop {
         std::thread::sleep(Duration::from_millis(if active { ACTIVE_MS } else { IDLE_MS }));
 
-        // Only run while the in-game overlay (or debug full-screen) is actually showing.
-        if !overlay::game_overlay_active() {
+        // Only run while the in-game overlay (or debug full-screen) is actually showing AND the
+        // user hasn't turned automatic augment detection off.
+        if !settings::auto_scan_augments() || !overlay::game_overlay_active() {
             if !last_sig.is_empty() {
                 last_sig.clear();
                 let _ = app.emit("augment-scan", json!({ "present": false }));
@@ -848,7 +983,8 @@ fn show_main_window() {
     }
 }
 
-/// Manually push a (already-scraped) build into the running client.
+/// Manually push a (already-scraped) build into the running client. Respects the per-category
+/// import toggles (a category turned off in settings is never applied, even manually).
 #[tauri::command]
 async fn apply_build(build: Value, mode: String) -> Result<Value, String> {
     let lock = lcu::discover().ok_or("League client is not running")?;
@@ -856,7 +992,20 @@ async fn apply_build(build: Value, mode: String) -> Result<Value, String> {
     let champ_id = build.pointer("/champion/id").and_then(|v| v.as_i64()).unwrap_or(0);
     let name = build.pointer("/champion/name").and_then(|v| v.as_str()).unwrap_or("Build").to_string();
     let map_id = mode_map_id(&mode);
-    Ok(push_build(&conn, &build, champ_id, &name, &mode, map_id).await)
+    let flags = ApplyFlags::from_settings(&settings::get());
+    Ok(push_build(&conn, &build, champ_id, &name, &mode, map_id, flags).await)
+}
+
+/// The current persisted settings (toggles). The UI reads this on open.
+#[tauri::command]
+fn get_settings() -> settings::Settings {
+    settings::get()
+}
+
+/// Persist new settings (and update the in-memory global the loops read live).
+#[tauri::command]
+fn set_settings(app: tauri::AppHandle, settings: settings::Settings) {
+    crate::settings::save(&app, settings);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -874,10 +1023,13 @@ pub fn run() {
             set_overlay_debug,
             set_overlay_champion,
             show_main_window,
+            get_settings,
+            set_settings,
             overlay::overlay_set_hit_rects,
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
+            settings::load(app.handle()); // hydrate the global before the loops below start reading it
             tauri::async_runtime::spawn(orchestrate());
             // Detect the in-game champion from the Live Client API, independent of the LCU (works
             // with the League client closed during the game).

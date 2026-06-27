@@ -1,0 +1,261 @@
+<script lang="ts">
+  import { getSettings, setSettings, type Settings } from "../tauri";
+
+  let { onClose }: { onClose: () => void } = $props();
+
+  let s = $state<Settings | null>(null);
+  let saving = $state(false);
+
+  getSettings()
+    .then((v) => (s = v))
+    .catch((e) => console.error("[settings] load failed", e));
+
+  // Persist on every change (cheap; the file is tiny). Keeps the UI as the source of truth.
+  async function set<K extends keyof Settings>(key: K, val: Settings[K]) {
+    if (!s) return;
+    s = { ...s, [key]: val };
+    saving = true;
+    try {
+      await setSettings(s);
+    } catch (e) {
+      console.error("[settings] save failed", e);
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+{#snippet toggle(key: keyof Settings, label: string, desc: string, danger = false)}
+  <button
+    class="row"
+    class:danger
+    role="switch"
+    aria-checked={!!s && !!s[key]}
+    onclick={() => s && set(key, !s[key])}
+  >
+    <div class="rtext">
+      <div class="rlabel">{label}</div>
+      <div class="rdesc">{desc}</div>
+    </div>
+    <span class="sw" class:on={!!s && !!s[key]}><span class="knob"></span></span>
+  </button>
+{/snippet}
+
+<div
+  class="overlay"
+  role="button"
+  tabindex="-1"
+  onclick={(e) => e.target === e.currentTarget && onClose()}
+  onkeydown={(e) => e.key === "Escape" && onClose()}
+>
+  <div class="panel">
+    <header>
+      <h2>Settings</h2>
+      <div class="hgap"></div>
+      <span class="saved mono" class:show={saving}>saving…</span>
+      <button class="x" onclick={onClose} aria-label="Close">✕</button>
+    </header>
+
+    {#if !s}
+      <div class="loading mono">Loading…</div>
+    {:else}
+      <div class="body">
+        <section>
+          <div class="shead">
+            <div class="stitle">Auto-import</div>
+            <div class="ssub">What gets pushed to the client when you lock a champion.</div>
+          </div>
+          {@render toggle("autoApply", "Auto-apply on lock", "Automatically import the recommended build the moment you lock in.")}
+          {@render toggle("importRunes", "Import runes", "Set the active rune page from the build.")}
+          {@render toggle("importItems", "Import item set", "Write the build's item set so it's the one shown in the shop.")}
+          {@render toggle("importSpells", "Import summoner spells", "Set your summoner spells in champ select.")}
+        </section>
+
+        <section>
+          <div class="shead">
+            <div class="stitle">Item sets</div>
+            <div class="ssub">Ours already sorts to the top via priority. This is the guarantee + cleanup.</div>
+          </div>
+          {@render toggle(
+            "clearOtherItemSets",
+            "Clear all other item sets",
+            "Delete every other app's item set (Blitz, OP.GG, your own) so ours is guaranteed focused. Destructive — off by default.",
+            true,
+          )}
+        </section>
+
+        <section>
+          <div class="shead">
+            <div class="stitle">Overlay</div>
+            <div class="ssub">The transparent overlay docked to the League client and the game.</div>
+          </div>
+          {@render toggle("overlayOnClient", "Overlay on the client", "Show the docked overlay over the lobby / champ select.")}
+          {@render toggle("overlayInGame", "Overlay in-game", "Show augment chips and build modules during the match.")}
+          {@render toggle("autoScanAugments", "Auto-detect augments", "Automatically scan the Arena augment screen (otherwise F8 only).")}
+        </section>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(4, 6, 8, 0.72);
+    backdrop-filter: blur(3px);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding-top: 8vh;
+    z-index: 100;
+    animation: fadein 0.12s ease;
+  }
+  .panel {
+    width: 560px;
+    max-width: 92vw;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    background: #0d1219;
+    border: 1px solid var(--line-3);
+    border-radius: 14px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 15px 16px;
+    border-bottom: 1px solid var(--line-2);
+  }
+  header h2 {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .hgap {
+    flex: 1;
+  }
+  .saved {
+    font-size: 11px;
+    color: var(--green);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .saved.show {
+    opacity: 0.85;
+  }
+  .x {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .x:hover {
+    background: #1a212a;
+    color: var(--text);
+  }
+  .loading {
+    padding: 40px;
+    text-align: center;
+    color: var(--muted);
+  }
+  .body {
+    overflow-y: auto;
+    padding: 8px 16px 18px;
+  }
+  section {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  section:last-child {
+    border-bottom: none;
+  }
+  .shead {
+    margin-bottom: 8px;
+  }
+  .stitle {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-2);
+  }
+  .ssub {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+    line-height: 1.4;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    text-align: left;
+    padding: 9px 8px;
+    border-radius: 9px;
+    transition: background 0.1s;
+  }
+  .row:hover {
+    background: #111720;
+  }
+  .rtext {
+    flex: 1;
+    min-width: 0;
+  }
+  .rlabel {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .rdesc {
+    font-size: 11.5px;
+    color: var(--text-3);
+    margin-top: 1px;
+    line-height: 1.35;
+  }
+  .row.danger .rlabel {
+    color: #ffb4ad;
+  }
+  .sw {
+    flex: none;
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    background: #232b35;
+    border: 1px solid var(--line-3);
+    position: relative;
+    transition: background 0.14s;
+  }
+  .sw .knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #8794a4;
+    transition:
+      left 0.14s,
+      background 0.14s;
+  }
+  .sw.on {
+    background: rgba(63, 185, 130, 0.28);
+    border-color: var(--green);
+  }
+  .sw.on .knob {
+    left: 18px;
+    background: var(--green);
+  }
+  .row.danger .sw.on {
+    background: rgba(200, 49, 60, 0.28);
+    border-color: #c8313c;
+  }
+  .row.danger .sw.on .knob {
+    background: #e5616b;
+  }
+</style>

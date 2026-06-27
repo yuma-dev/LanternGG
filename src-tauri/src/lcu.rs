@@ -219,62 +219,40 @@ impl Lcu {
         self.post("/lol-perks/v1/pages", body).await
     }
 
-    /// Replace our item set (matched by `title`) with one built from labeled blocks, and
-    /// PUT the whole collection back (the endpoint replaces all sets atomically).
-    pub async fn push_item_set(
-        &self,
-        summoner_id: i64,
-        title: &str,
-        champ_ids: &[i64],
-        map_ids: &[i64],
-        blocks: &[(String, Vec<i64>)],
-    ) -> Result<(), String> {
+    /// Remove only OUR sets (titled "Champ · Mode · Style") from the LCU account store, keeping the
+    /// user's own. Non-destructive on purpose.
+    ///
+    /// We drive item sets through the on-disk `Config` files instead (see
+    /// `lib::write_disk_item_set`): the in-game shop reads those and honors `priority`/`sortrank`,
+    /// which THIS endpoint silently strips — so it can never make a set auto-select or outrank a
+    /// `priority:true` set another app dropped on disk. Pruning our account copy here stops the
+    /// client re-syncing a stale account set back onto disk as a duplicate of the file we write.
+    pub async fn clear_item_sets(&self, summoner_id: i64) -> Result<(), String> {
         let path = format!("/lol-item-sets/v1/item-sets/{summoner_id}/sets");
         let existing = self.get(&path).await.unwrap_or(Value::Null);
-
-        // Drop ALL of our previous sets (titled "Champ · Mode · Style"), not just the same
-        // title, so we never accumulate and blow past the LCU item-set size limit.
-        let mut sets: Vec<Value> = existing
-            .get("itemSets")
-            .and_then(|v| v.as_array())
+        let all = existing.get("itemSets").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let kept: Vec<Value> = all
+            .iter()
             .cloned()
-            .unwrap_or_default()
-            .into_iter()
             .filter(|s| {
                 let t = s.get("title").and_then(|t| t.as_str()).unwrap_or("");
-                t.matches(" · ").count() < 2 // keep only the user's own sets
+                t.matches(" · ").count() < 2 // ours have two " · "; keep everything that isn't ours
             })
             .collect();
-
-        let blocks_json: Vec<Value> = blocks
-            .iter()
-            .filter(|(_, ids)| !ids.is_empty())
-            .map(|(label, ids)| {
-                let items: Vec<Value> = ids
-                    .iter()
-                    .map(|id| json!({ "id": id.to_string(), "count": 1 }))
-                    .collect();
-                json!({ "type": label, "items": items })
-            })
-            .collect();
-
-        sets.push(json!({
-            "title": title,
-            "type": "custom",
-            "map": "any",
-            "mode": "any",
-            "sortrank": 0,
-            "startedFrom": "blank",
-            "associatedMaps": map_ids,
-            "associatedChampions": champ_ids,
-            "blocks": blocks_json
-        }));
-
+        if kept.len() == all.len() {
+            return Ok(()); // nothing of ours to prune — skip the write
+        }
         let body = json!({
             "accountId": existing.get("accountId").cloned().unwrap_or(json!(0)),
-            "itemSets": sets,
+            "itemSets": kept,
             "timestamp": existing.get("timestamp").cloned().unwrap_or(json!(0))
         });
         self.put(&path, body).await
     }
+}
+
+/// The League install directory — parent of the lockfile, e.g. `D:\Riot Games\League of Legends`.
+/// None when the client isn't running. The in-game item-set files live under `<dir>\Config`.
+pub fn install_dir() -> Option<PathBuf> {
+    lockfile_path()?.parent().map(|d| d.to_path_buf())
 }
