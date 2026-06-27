@@ -3,7 +3,11 @@
 
   const status = $derived.by(() => {
     const c = app.client;
-    if (!c.connected) return { dot: "#5b6573", pulse: false, label: "Disconnected", sub: "Waiting for League…" };
+    if (!c.connected) {
+      // The client can be closed during a game; we still detect the champion via the Live Client API.
+      if (c.ingameChampion) return { dot: "#1fd187", pulse: true, label: "In Game", sub: c.ingameChampion.name };
+      return { dot: "#5b6573", pulse: false, label: "Disconnected", sub: "Waiting for League…" };
+    }
     const a = c.autoApply;
     if (a.status === "scraping")
       return { dot: "#7c9cff", pulse: true, label: "Loading", sub: a.message ?? "Fetching build" };

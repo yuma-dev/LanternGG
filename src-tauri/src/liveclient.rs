@@ -37,7 +37,23 @@ pub async fn all_game_data() -> Result<Value, String> {
 /// convention — more reliable than the localized display name. Identifies the local player by
 /// the active player's name across the field-name variants Riot has used (summonerName / riotId).
 pub async fn local_champion_slug() -> Option<String> {
+    champion_slug_from(&all_game_data().await.ok()?)
+}
+
+/// The local player's champion slug + the game mode (e.g. "CHERRY" for Arena) from a single Live
+/// Client read. Available whenever a game is running — even when the League *client* is closed and
+/// the LCU is unavailable, which is exactly the case the LCU-gated path used to miss.
+pub async fn ingame_champion_and_mode() -> Option<(String, Option<String>)> {
     let data = all_game_data().await.ok()?;
+    let slug = champion_slug_from(&data)?;
+    let mode = data
+        .pointer("/gameData/gameMode")
+        .and_then(|m| m.as_str().map(String::from));
+    Some((slug, mode))
+}
+
+/// Identify the local player in the game data and derive their Data-Dragon champion slug.
+fn champion_slug_from(data: &Value) -> Option<String> {
     let ap = data.get("activePlayer")?;
     // Prefer riotId (current canonical); skip empty fields. Modern clients leave the deprecated
     // `summonerName` as "" — taking it blindly would match the wrong player (or none).

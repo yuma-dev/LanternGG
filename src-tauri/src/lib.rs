@@ -56,6 +56,32 @@ fn default_client_state() -> Value {
     })
 }
 
+/// The in-game champion + game mode, detected from the Live Client API independently of the LCU
+/// (see `ingame_champion_loop`). `{ "champion": {slug,name,id,icon}|null, "queueMode": str|null }`.
+fn ingame_cell() -> &'static Mutex<Value> {
+    static C: OnceLock<Mutex<Value>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(json!({ "champion": null, "queueMode": null })))
+}
+
+/// Client-state to push when the LCU is unreachable. The client may be closed *during a game*
+/// (single-monitor "close client during game"), so still surface the in-game champion detected via
+/// the Live Client API — that's what lets the overlay + standalone app work with the client closed.
+fn disconnected_state() -> Value {
+    let ig = ingame_cell().lock().ok().map(|c| c.clone()).unwrap_or(Value::Null);
+    let champ = ig.get("champion").cloned().unwrap_or(Value::Null);
+    let qmode = ig.get("queueMode").cloned().unwrap_or(Value::Null);
+    let ingame = !champ.is_null();
+    json!({
+        "connected": false,
+        "phase": if ingame { "InProgress" } else { "None" },
+        "queueMode": qmode,
+        "lockedChampion": null,
+        "hoveredChampion": null,
+        "ingameChampion": champ,
+        "autoApply": { "status": "idle", "lastChampion": null, "applied": null, "message": null }
+    })
+}
+
 /// Store the latest client state and push it to the UI.
 fn set_client_state(v: Value) {
     if let Some(app) = APP.get() {
@@ -338,9 +364,6 @@ fn enrich_build(mut b: Value, requested_slug: &str, rd: &RiotData) -> Value {
 async fn orchestrate() {
     let mut last_phase = String::new();
     let mut last_pushed: i64 = 0;
-    let mut last_ingame_champ: Option<String> = None;
-    // Resolved {slug,name,id,icon} of the in-game champion, carried in the client-state snapshot.
-    let mut last_ingame_ref: Value = Value::Null;
     // autoApply persists across loop iterations so the UI keeps the "✓ applied" badge.
     let mut auto = json!({ "status": "idle", "lastChampion": null, "applied": null, "message": null });
     // Cache the LCU connection so we only run the (expensive) all-process scan in
@@ -356,7 +379,7 @@ async fn orchestrate() {
             cached = lcu::discover().and_then(|l| lcu::Lcu::connect(&l));
             if cached.is_none() {
                 last_pushed = 0;
-                set_client_state(default_client_state());
+                set_client_state(disconnected_state());
                 continue;
             }
         }
@@ -366,7 +389,7 @@ async fn orchestrate() {
                 // Client likely closed / port rotated — drop the cached conn and rediscover.
                 cached = None;
                 last_pushed = 0;
-                set_client_state(default_client_state());
+                set_client_state(disconnected_state());
                 continue;
             }
         };
@@ -407,26 +430,13 @@ async fn orchestrate() {
                 .and_then(|s| s.pointer("/gameData/queue/gameMode").and_then(|m| m.as_str().map(String::from)));
         }
 
-        // In-game champion detection. Resolved once per game from the Live Client Data API and kept
-        // in the client-state SNAPSHOT (not just the one-shot event), so a webview that (re)mounts
-        // mid-game gets it from getClientState() instead of missing the event — the cause of the
-        // "champion not detected after a mid-game restart" bug. Still emitted as an event too.
-        if phase == "InProgress" {
-            if last_ingame_champ.is_none() {
-                if let Some(slug) = liveclient::local_champion_slug().await {
-                    println!("[orch] in-game champion: {slug}");
-                    emit_overlay_champion(Some(slug.clone()));
-                    last_ingame_ref = rd
-                        .and_then(|r| r.resolve_champ_key(&slug).and_then(|k| r.champ_ref(k)))
-                        .unwrap_or_else(|| json!({ "slug": slug.clone(), "name": slug.clone(), "id": 0, "icon": null }));
-                    last_ingame_champ = Some(slug);
-                }
-            }
-        } else if last_ingame_champ.is_some() {
-            emit_overlay_champion(None);
-            last_ingame_champ = None;
-            last_ingame_ref = Value::Null;
-        }
+        // The in-game champion is detected separately (Live Client API, LCU-independent) and stashed
+        // in `ingame_cell`; surface it here so the snapshot carries it even when the client is open.
+        let ingame_champ = ingame_cell()
+            .lock()
+            .ok()
+            .and_then(|c| c.get("champion").cloned())
+            .unwrap_or(Value::Null);
 
         set_client_state(json!({
             "connected": true,
@@ -434,7 +444,7 @@ async fn orchestrate() {
             "queueMode": queue_mode,
             "lockedChampion": locked_ref,
             "hoveredChampion": hovered_ref,
-            "ingameChampion": last_ingame_ref,
+            "ingameChampion": ingame_champ,
             "autoApply": auto,
         }));
 
@@ -777,6 +787,50 @@ fn emit_overlay_champion(slug: Option<String>) {
     }
 }
 
+/// Detect the played champion from the Live Client Data API (port 2999), independent of the LCU —
+/// so it works even when the League client is closed during the game (the LCU is then unavailable,
+/// which is why the LCU-gated path missed it). Emits `overlay-champion` and stashes the resolved
+/// champion + game mode in `ingame_cell` for the client-state snapshot. Clears on game end.
+async fn ingame_champion_loop() {
+    let mut last_slug: Option<String> = None;
+    let mut miss: u32 = 0;
+    loop {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        match liveclient::ingame_champion_and_mode().await {
+            Some((slug, mode)) => {
+                miss = 0;
+                if last_slug.as_deref() != Some(slug.as_str()) {
+                    println!("[ingame] champion: {slug} (mode {mode:?})");
+                    let champ = riotdata::load()
+                        .await
+                        .ok()
+                        .and_then(|r| r.resolve_champ_key(&slug).and_then(|k| r.champ_ref(k)))
+                        .unwrap_or_else(|| json!({ "slug": slug.clone(), "name": slug.clone(), "id": 0, "icon": null }));
+                    if let Ok(mut c) = ingame_cell().lock() {
+                        *c = json!({ "champion": champ, "queueMode": mode });
+                    }
+                    emit_overlay_champion(Some(slug.clone()));
+                    last_slug = Some(slug);
+                }
+            }
+            // API unreachable = no game. Tolerate a couple of misses (transient) before clearing.
+            None => {
+                if last_slug.is_some() {
+                    miss += 1;
+                    if miss >= 2 {
+                        if let Ok(mut c) = ingame_cell().lock() {
+                            *c = json!({ "champion": null, "queueMode": null });
+                        }
+                        emit_overlay_champion(None);
+                        last_slug = None;
+                        miss = 0;
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[tauri::command]
 fn set_overlay_champion(slug: Option<String>) {
     emit_overlay_champion(slug);
@@ -825,6 +879,9 @@ pub fn run() {
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
             tauri::async_runtime::spawn(orchestrate());
+            // Detect the in-game champion from the Live Client API, independent of the LCU (works
+            // with the League client closed during the game).
+            tauri::async_runtime::spawn(ingame_champion_loop());
 
             // The main companion window owns the app lifecycle: closing it must shut everything
             // down (the always-on-top overlay webview otherwise keeps the process alive).
