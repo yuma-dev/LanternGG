@@ -93,6 +93,7 @@ export interface ClientState {
   queueMode: string | null;
   lockedChampion: ChampRef | null;
   hoveredChampion: ChampRef | null;
+  ingameChampion: ChampRef | null;
   autoApply: {
     status: "idle" | "scraping" | "applied" | "error";
     lastChampion: ChampRef | null;

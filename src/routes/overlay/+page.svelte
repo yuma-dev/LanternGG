@@ -8,6 +8,7 @@
     onOverlayScanRequest,
     onOverlayChampion,
     getBuild,
+    getClientState,
     getAugments,
     scanAugments,
     onAugmentScan,
@@ -40,6 +41,19 @@
   // The champion being played (in-game: from the Live Client API; debug: a test champion). Drives
   // the Tab-hold build view and champion-aware augment ranking.
   let gameBuild = $state<Build | null>(null);
+  // Fetch the played champion's Arena build (drives the Tab-hold view + augment ranking). Shared by
+  // the overlay-champion event and the on-mount snapshot seed.
+  async function loadGameChampion(slug: string | null) {
+    if (!slug) {
+      gameBuild = null;
+      return;
+    }
+    try {
+      gameBuild = await getBuild({ champion: slug, mode: "arena" });
+    } catch {
+      gameBuild = null;
+    }
+  }
   // slug -> this champion's tier for that augment
   const champAug = $derived.by(() => {
     const m = new Map<string, string | null>();
@@ -358,17 +372,15 @@
       if (s.present) scanErr = null;
     }).then((u) => unsubs.push(u));
     // The champion being played → fetch its Arena build for the Tab-hold view + augment ranking.
-    onOverlayChampion(async (slug) => {
-      if (!slug) {
-        gameBuild = null;
-        return;
-      }
-      try {
-        gameBuild = await getBuild({ champion: slug, mode: "arena" });
-      } catch {
-        gameBuild = null;
-      }
-    }).then((u) => unsubs.push(u));
+    onOverlayChampion(loadGameChampion).then((u) => unsubs.push(u));
+    // Seed from the client-state snapshot too, in case the one-shot overlay-champion event fired
+    // before this webview subscribed (e.g. the app was started mid-game) — otherwise the in-game
+    // build/augment ranking would stay empty until the next game.
+    getClientState()
+      .then((s) => {
+        if (!gameBuild && s?.ingameChampion?.slug) loadGameChampion(s.ingameChampion.slug);
+      })
+      .catch(() => {});
     return () => unsubs.forEach((u) => u());
   });
 </script>

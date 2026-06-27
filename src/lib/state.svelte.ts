@@ -9,6 +9,7 @@ const DEFAULT_CLIENT: ClientState = {
   queueMode: null,
   lockedChampion: null,
   hoveredChampion: null,
+  ingameChampion: null,
   autoApply: { status: "idle", lastChampion: null, applied: null, message: null },
 };
 
@@ -98,23 +99,37 @@ class AppState {
   // never fights manual navigation). A locked champion always wins over a hovered one.
   private _followed = 0;
   private followClient(s: ClientState) {
-    const target = s.lockedChampion ?? (this.previewHover ? s.hoveredChampion : null);
-    if (s.phase === "ChampSelect" && target && target.id) {
-      if (this._followed !== target.id) {
+    // Champ select: follow the locked champion (or, on the overlay, the hovered one).
+    if (s.phase === "ChampSelect") {
+      const target = s.lockedChampion ?? (this.previewHover ? s.hoveredChampion : null);
+      if (target?.id && this._followed !== target.id) {
         this._followed = target.id;
         const mode = modeFromQueue(s.queueMode);
         this.select(target, { mode, lane: mode === "sr" ? "middle" : null });
         this.fromAuto = true; // mark so we clear it when champ select ends (e.g. dodge)
       }
-    } else if (s.phase !== "ChampSelect") {
-      // Left champ select (dodge / game start / closed) — drop an auto-followed build so the
-      // overlay doesn't keep showing stale info. A manually-browsed champion is left alone.
-      if (this._followed && this.fromAuto) {
-        this.home();
-        this.fromAuto = false;
-      }
-      this._followed = 0; // reset so the next lock re-follows
+      return;
     }
+    // In game: follow the detected in-game champion so the app shows it automatically — including
+    // when the app is started mid-game. Until detection lands, leave the current view as-is (it's
+    // usually already the same champion from champ select), so there's no flash to home.
+    if (s.phase === "InProgress") {
+      const c = s.ingameChampion;
+      if (c?.id && this._followed !== c.id) {
+        this._followed = c.id;
+        const mode = modeFromQueue(s.queueMode);
+        this.select(c, { mode, lane: mode === "sr" ? "middle" : null });
+        this.fromAuto = true;
+      }
+      return;
+    }
+    // Anywhere else (post-game / closed): drop an auto-followed build so we don't show stale info.
+    // A manually-browsed champion is left alone.
+    if (this._followed && this.fromAuto) {
+      this.home();
+      this.fromAuto = false;
+    }
+    this._followed = 0; // reset so the next lock/game re-follows
   }
 
   /** Return to the home screen (no active champion/build). */

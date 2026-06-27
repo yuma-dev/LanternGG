@@ -51,6 +51,7 @@ fn default_client_state() -> Value {
         "queueMode": null,
         "lockedChampion": null,
         "hoveredChampion": null,
+        "ingameChampion": null,
         "autoApply": { "status": "idle", "lastChampion": null, "applied": null, "message": null }
     })
 }
@@ -338,6 +339,8 @@ async fn orchestrate() {
     let mut last_phase = String::new();
     let mut last_pushed: i64 = 0;
     let mut last_ingame_champ: Option<String> = None;
+    // Resolved {slug,name,id,icon} of the in-game champion, carried in the client-state snapshot.
+    let mut last_ingame_ref: Value = Value::Null;
     // autoApply persists across loop iterations so the UI keeps the "✓ applied" badge.
     let mut auto = json!({ "status": "idle", "lastChampion": null, "applied": null, "message": null });
     // Cache the LCU connection so we only run the (expensive) all-process scan in
@@ -394,10 +397,35 @@ async fn orchestrate() {
                     }
                 }
             }
-            queue_mode = conn.gameflow_session().await.ok()
-                .and_then(|s| s.pointer("/gameData/queue/gameMode").and_then(|m| m.as_str().map(String::from)));
         } else {
             last_pushed = 0;
+        }
+        // Queue/mode is needed in champ select AND in-game, so the standalone app can show the
+        // played champion's build in the right mode (e.g. Arena) while the game is running.
+        if phase == "ChampSelect" || phase == "InProgress" {
+            queue_mode = conn.gameflow_session().await.ok()
+                .and_then(|s| s.pointer("/gameData/queue/gameMode").and_then(|m| m.as_str().map(String::from)));
+        }
+
+        // In-game champion detection. Resolved once per game from the Live Client Data API and kept
+        // in the client-state SNAPSHOT (not just the one-shot event), so a webview that (re)mounts
+        // mid-game gets it from getClientState() instead of missing the event — the cause of the
+        // "champion not detected after a mid-game restart" bug. Still emitted as an event too.
+        if phase == "InProgress" {
+            if last_ingame_champ.is_none() {
+                if let Some(slug) = liveclient::local_champion_slug().await {
+                    println!("[orch] in-game champion: {slug}");
+                    emit_overlay_champion(Some(slug.clone()));
+                    last_ingame_ref = rd
+                        .and_then(|r| r.resolve_champ_key(&slug).and_then(|k| r.champ_ref(k)))
+                        .unwrap_or_else(|| json!({ "slug": slug.clone(), "name": slug.clone(), "id": 0, "icon": null }));
+                    last_ingame_champ = Some(slug);
+                }
+            }
+        } else if last_ingame_champ.is_some() {
+            emit_overlay_champion(None);
+            last_ingame_champ = None;
+            last_ingame_ref = Value::Null;
         }
 
         set_client_state(json!({
@@ -406,23 +434,9 @@ async fn orchestrate() {
             "queueMode": queue_mode,
             "lockedChampion": locked_ref,
             "hoveredChampion": hovered_ref,
+            "ingameChampion": last_ingame_ref,
             "autoApply": auto,
         }));
-
-        // In-game: tell the overlay which champion is being played (drives the in-game build view
-        // + champion-aware augment ranking). Detected once per game; cleared when the game ends.
-        if phase == "InProgress" {
-            if last_ingame_champ.is_none() {
-                if let Some(slug) = liveclient::local_champion_slug().await {
-                    println!("[orch] in-game champion: {slug}");
-                    emit_overlay_champion(Some(slug.clone()));
-                    last_ingame_champ = Some(slug);
-                }
-            }
-        } else if last_ingame_champ.is_some() {
-            emit_overlay_champion(None);
-            last_ingame_champ = None;
-        }
 
         if phase != "ChampSelect" || champ_id == 0 || champ_id == last_pushed {
             continue; // nothing to push

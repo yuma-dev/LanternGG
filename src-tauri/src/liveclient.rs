@@ -39,15 +39,17 @@ pub async fn all_game_data() -> Result<Value, String> {
 pub async fn local_champion_slug() -> Option<String> {
     let data = all_game_data().await.ok()?;
     let ap = data.get("activePlayer")?;
-    let me_name = ["summonerName", "riotId", "riotIdGameName"]
+    // Prefer riotId (current canonical); skip empty fields. Modern clients leave the deprecated
+    // `summonerName` as "" — taking it blindly would match the wrong player (or none).
+    let me_name = ["riotId", "riotIdGameName", "summonerName"]
         .iter()
-        .find_map(|k| ap.get(*k).and_then(|v| v.as_str()))?;
+        .find_map(|k| ap.get(*k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()))?;
 
     let players = data.get("allPlayers")?.as_array()?;
     let me = players.iter().find(|p| {
-        ["summonerName", "riotId", "riotIdGameName"]
+        ["riotId", "riotIdGameName", "summonerName"]
             .iter()
-            .any(|k| p.get(*k).and_then(|v| v.as_str()) == Some(me_name))
+            .any(|k| p.get(*k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) == Some(me_name))
     })?;
 
     let raw = me.get("rawChampionName").and_then(|v| v.as_str());
