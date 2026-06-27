@@ -1008,8 +1008,39 @@ fn set_settings(app: tauri::AppHandle, settings: settings::Settings) {
     crate::settings::save(&app, settings);
 }
 
+/// The persisted overlay layout (pinned in-game modules + positions). The overlay reads this on mount.
+#[tauri::command]
+fn get_overlay_layout() -> settings::OverlayLayout {
+    settings::get_layout()
+}
+
+/// Persist the overlay layout to disk (synchronous — survives a crash/fast quit, unlike localStorage).
+#[tauri::command]
+fn set_overlay_layout(app: tauri::AppHandle, layout: settings::OverlayLayout) {
+    crate::settings::save_layout(&app, layout);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Disable Chromium's native window occlusion detection for our WebView2 windows. When a
+    // foreground borderless/fullscreen game shares the monitor, that heuristic marks the
+    // transparent always-on-top overlay as "occluded" and halts its renderer — the window stays
+    // topmost and `shown=true` but paints nothing (the "overlay is up but invisible in-game"
+    // report on some NVIDIA/borderless machines, where MPO/fullscreen-opt toggles change nothing).
+    //
+    // Set via the WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS env var, NOT
+    // WebviewWindowBuilder::additional_browser_args — the builder option breaks WebView2 navigation
+    // in this wry version (see docs/scraping-spec.md), which is what blanked the overlay in 0.8.1.
+    // The env var is read by the WebView2 runtime directly, sidestepping that path. We also pass
+    // msWebView2UseVisualHostingForRootView (wry's default, needed for transparency) so the flag
+    // set is intact whether WebView2 merges with or replaces wry's default arg. Must run before any
+    // webview is created, hence before the builder.
+    #[cfg(windows)]
+    std::env::set_var(
+        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+        "--disable-features=msWebView2UseVisualHostingForRootView,CalculateNativeWinOcclusion",
+    );
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1027,11 +1058,14 @@ pub fn run() {
             show_main_window,
             get_settings,
             set_settings,
+            get_overlay_layout,
+            set_overlay_layout,
             overlay::overlay_set_hit_rects,
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
             settings::load(app.handle()); // hydrate the global before the loops below start reading it
+            settings::load_layout(app.handle()); // hydrate the overlay layout the overlay reads on mount
             tauri::async_runtime::spawn(orchestrate());
             // Detect the in-game champion from the Live Client API, independent of the LCU (works
             // with the League client closed during the game).

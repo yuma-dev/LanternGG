@@ -6,6 +6,7 @@
 //! build, so adding a toggle never invalidates a user's saved settings.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use tauri::Manager;
 
@@ -74,6 +75,77 @@ pub fn auto_scan_augments() -> bool {
 
 fn file_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+}
+
+// ---- Overlay layout (which in-game modules are pinned and where) ----
+//
+// Kept in its OWN file/global rather than folded into `Settings`: only the overlay window writes it,
+// and the main window's Settings panel writes `Settings` — separate stores mean neither can clobber
+// the other's last write. Persisted to disk synchronously (`fs::write`) so it survives a crash or a
+// fast quit, unlike the WebView `localStorage` this replaced (which flushes lazily).
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Pos {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OverlayLayout {
+    /// Module id -> last dragged position (client px).
+    pub module_pos: HashMap<String, Pos>,
+    /// Which module ids are currently enabled (shown).
+    pub modules_on: Vec<String>,
+}
+
+fn layout_cell() -> &'static Mutex<OverlayLayout> {
+    static C: OnceLock<Mutex<OverlayLayout>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(OverlayLayout::default()))
+}
+
+/// A clone of the current overlay layout.
+pub fn get_layout() -> OverlayLayout {
+    layout_cell().lock().map(|l| l.clone()).unwrap_or_default()
+}
+
+fn layout_file_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("overlay.json"))
+}
+
+/// Load the overlay layout from disk into the global (no-op when missing/invalid → defaults).
+pub fn load_layout(app: &tauri::AppHandle) {
+    if let Some(p) = layout_file_path(app) {
+        if let Ok(txt) = std::fs::read_to_string(&p) {
+            match serde_json::from_str::<OverlayLayout>(&txt) {
+                Ok(l) => {
+                    if let Ok(mut g) = layout_cell().lock() {
+                        *g = l;
+                    }
+                    println!("[settings] loaded {}", p.display());
+                }
+                Err(e) => println!("[settings] overlay layout parse failed ({e}); using defaults"),
+            }
+        }
+    }
+}
+
+/// Update the global and persist the overlay layout to disk.
+pub fn save_layout(app: &tauri::AppHandle, l: OverlayLayout) {
+    if let Ok(mut g) = layout_cell().lock() {
+        *g = l.clone();
+    }
+    if let Some(p) = layout_file_path(app) {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match serde_json::to_string_pretty(&l) {
+            Ok(txt) => {
+                let _ = std::fs::write(&p, txt);
+            }
+            Err(e) => println!("[settings] overlay layout serialize failed: {e}"),
+        }
+    }
 }
 
 /// Load settings from disk into the global (no-op when the file is missing/invalid → defaults).

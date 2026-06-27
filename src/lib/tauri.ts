@@ -49,6 +49,15 @@ export interface Settings {
 export const getSettings = () => invoke<Settings>("get_settings");
 export const setSettings = (settings: Settings) => invoke("set_settings", { settings });
 
+// ----- Overlay layout (pinned in-game modules + positions) -----
+// Persisted Rust-side (synchronous disk write) so it survives crashes/fast quits, unlike localStorage.
+export interface OverlayLayout {
+  modulePos: Record<string, { x: number; y: number }>;
+  modulesOn: string[];
+}
+export const getOverlayLayout = () => invoke<OverlayLayout>("get_overlay_layout");
+export const setOverlayLayout = (layout: OverlayLayout) => invoke("set_overlay_layout", { layout });
+
 // ----- In-game augment scan (CV+OCR, hotkey-triggered) -----
 export interface AugmentMatch {
   name: string;

@@ -15,6 +15,8 @@
     setOverlayHitRects,
     setOverlayDebug,
     showMainWindow,
+    getOverlayLayout,
+    setOverlayLayout,
     type OverlayTarget,
     type AugmentScan,
   } from "$lib/tauri";
@@ -127,15 +129,16 @@
   // Each module is toggled on/off via chips at the bottom (only while Tab is held). All off by
   // default; an off module isn't rendered at all, so it costs nothing.
   type Pos = { x: number; y: number };
-  const MOD_KEY = "lantern.overlay.modulePos";
-  const EN_KEY = "lantern.overlay.modulesOn";
   let modulePos = $state<Record<string, Pos>>({});
   let enabledMods = $state<Set<string>>(new Set());
   let augTab = $state<"prismatic" | "gold" | "silver">("prismatic"); // augments module tab
   // slug -> display name (championAugments only carry slugs; the dictionary has the names).
   let augName = $state<Map<string, string>>(new Map());
-  try { modulePos = JSON.parse(localStorage.getItem(MOD_KEY) ?? "{}"); } catch {}
-  try { enabledMods = new Set(JSON.parse(localStorage.getItem(EN_KEY) ?? "[]")); } catch {}
+  // Persist pinned modules + positions through the Rust store (synchronous disk write) so the layout
+  // survives a crash or fast quit — WebView localStorage flushed lazily and dropped recent writes.
+  function persistLayout() {
+    setOverlayLayout({ modulePos, modulesOn: [...enabledMods] }).catch(() => {});
+  }
 
   const gbBlock = (title: string) =>
     gameBuild?.itemBlocks.find((bl) => bl.title === title)?.items ?? [];
@@ -217,13 +220,13 @@
   function endDrag() {
     if (!drag) return;
     drag = null;
-    try { localStorage.setItem(MOD_KEY, JSON.stringify(modulePos)); } catch {}
+    persistLayout();
   }
   function toggleMod(id: string) {
     const s = new Set(enabledMods);
     if (s.has(id)) s.delete(id); else s.add(id);
     enabledMods = s;
-    try { localStorage.setItem(EN_KEY, JSON.stringify([...s])); } catch {}
+    persistLayout();
   }
 
   async function runScan() {
@@ -377,6 +380,13 @@
     app.init();
     getAugments()
       .then((list) => (augName = new Map((list as { slug: string; name: string }[]).map((a) => [a.slug, a.name]))))
+      .catch(() => {});
+    // Restore pinned modules + positions from the durable Rust store.
+    getOverlayLayout()
+      .then((l) => {
+        modulePos = l.modulePos ?? {};
+        enabledMods = new Set(l.modulesOn ?? []);
+      })
       .catch(() => {});
     window.addEventListener("pointermove", moveDrag);
     window.addEventListener("pointerup", endDrag);
