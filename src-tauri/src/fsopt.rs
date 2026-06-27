@@ -1,0 +1,116 @@
+//! Force League out of Independent Flip / fullscreen optimizations so an external always-on-top
+//! overlay actually composites over it.
+//!
+//! The problem: when Windows grants the (borderless) game "Independent Flip" / fullscreen
+//! optimizations, the GPU scans the game's back buffer straight to the display, bypassing DWM
+//! compositing. A separate top-most transparent window — our overlay — then has nothing to ride
+//! on top of and is invisible. Whether this kicks in is GPU/driver/setting dependent, which is
+//! exactly why the overlay shows on one "borderless" machine and not another.
+//!
+//! Every reliable in-game overlay (Discord, Steam, Blitz) sidesteps this by injecting and drawing
+//! inside the game's own swapchain — but injecting into a Vanguard-protected process is a ban
+//! risk we won't take. The no-injection, no-admin, no-user-action fix is to set the per-user
+//! app-compat layer `DISABLEDXMAXIMIZEDWINDOWEDMODE` for League's executable. That disables
+//! fullscreen optimizations for that exe, forcing the legacy composited windowed path, so DWM
+//! composites and the overlay shows. It takes effect on the game's next launch.
+//!
+//! We read the existing layer string first and merge, so any flags the user set themselves
+//! (HIGHDPIAWARE, RunAsAdmin, …) are preserved rather than clobbered.
+
+#![cfg(windows)]
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static APPLIED: AtomicBool = AtomicBool::new(false);
+
+const LAYERS_KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+const FLAG: &str = "DISABLEDXMAXIMIZEDWINDOWEDMODE";
+
+/// Full path of the running `League of Legends.exe` (the game, not the client), via sysinfo —
+/// the same source `overlay::pids_for` uses.
+fn league_exe_path() -> Option<String> {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    for proc in sys.processes().values() {
+        if proc.name().to_string_lossy().contains("League of Legends") {
+            if let Some(exe) = proc.exe() {
+                return Some(exe.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Run `reg.exe` with no console window (we're a GUI process — a visible flash would be ugly).
+fn run_reg(args: &[&str]) -> Option<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("reg")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()
+}
+
+/// Existing compat-layer string for `exe` (the `REG_SZ` data), or None if no value is set yet.
+fn existing_layers(exe: &str) -> Option<String> {
+    let out = run_reg(&["query", LAYERS_KEY, "/v", exe])?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    // Line shape: `    <exe path>    REG_SZ    ~ FLAGS`. The exe path and the data both contain
+    // spaces, but `REG_SZ` is a stable delimiter, so split on it.
+    for line in text.lines() {
+        if let Some(idx) = line.find("REG_SZ") {
+            return Some(line[idx + "REG_SZ".len()..].trim().to_string());
+        }
+    }
+    None
+}
+
+/// Ensure fullscreen optimizations are disabled for the running League executable. Idempotent and
+/// cheap to call repeatedly — it does real work at most once per session (guarded by `APPLIED`),
+/// and only once it can resolve the exe path (so calling it before the game launches is a no-op
+/// that retries later).
+pub fn ensure_disabled() {
+    use crate::overlay::dlog;
+
+    if APPLIED.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(exe) = league_exe_path() else {
+        return; // game not running yet — try again next time we find its window
+    };
+
+    let current = existing_layers(&exe).unwrap_or_default();
+    if current
+        .split_whitespace()
+        .any(|t| t.eq_ignore_ascii_case(FLAG))
+    {
+        // Already disabled — by us on a previous run, or by the user. Nothing to do.
+        APPLIED.store(true, Ordering::Relaxed);
+        dlog(&format!("[fsopt] fullscreen-opt already disabled for {exe}"));
+        return;
+    }
+
+    // Merge: preserve any flags the user set, drop the leading "~" marker, re-add it once.
+    let mut tokens: Vec<&str> = current.split_whitespace().filter(|t| *t != "~").collect();
+    tokens.push(FLAG);
+    let value = format!("~ {}", tokens.join(" "));
+
+    match run_reg(&["add", LAYERS_KEY, "/v", &exe, "/t", "REG_SZ", "/d", &value, "/f"]) {
+        Some(o) if o.status.success() => {
+            APPLIED.store(true, Ordering::Relaxed);
+            dlog(&format!(
+                "[fsopt] disabled fullscreen optimizations for {exe} (value {value:?}); \
+                 takes effect on the next game launch"
+            ));
+        }
+        Some(o) => dlog(&format!(
+            "[fsopt] reg add failed: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        )),
+        None => dlog("[fsopt] could not invoke reg.exe"),
+    }
+}

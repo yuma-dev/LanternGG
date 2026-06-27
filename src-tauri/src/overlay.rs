@@ -261,6 +261,10 @@ fn tracker_loop(app: AppHandle) {
                     context = "game";
                     target_pids = game_pids.clone();
                     dlog(&format!("[overlay] found GAME window {:?} (pids={:?})", h.0, game_pids));
+                    // Force League off Independent Flip so this always-on-top overlay actually
+                    // composites over it (no-op after the first successful run). Takes effect on
+                    // the game's next launch, so it's a one-time fix that sticks.
+                    crate::fsopt::ensure_disabled();
                 } else if let Some(h) = find_window_for_pids(&client_pids) {
                     client = Some(h);
                     context = "client";

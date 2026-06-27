@@ -7,6 +7,8 @@ mod capture;
 mod hotkeys;
 #[cfg(windows)]
 mod wgc;
+#[cfg(windows)]
+mod fsopt;
 mod lcu;
 mod liveclient;
 mod overlay;
@@ -637,17 +639,23 @@ fn auto_scan_loop(app: tauri::AppHandle) {
             return;
         }
     };
-    let mut last_sig = String::new();
+    let mut last_sig = String::new(); // signature of the screen currently shown ("" = nothing shown)
+    let mut active = false; // true while an augment screen is up → poll fast for rerolls/close
     let mut miss = 0u32;
-    // Consecutive non-confirming ticks tolerated before clearing the chips — bridges a brief
-    // fade/garbled-OCR frame without flicker, while clearing quickly once the screen is gone
-    // (~2 * 450ms ≈ 0.9s). Detection itself is robust now (chips sit above the cards, so the
-    // capture isn't self-occluded), so this can be tighter than before.
+
+    // Two cadences. Idle (no screen up — ~all of the match) polls lazily, so the always-on cost is
+    // one cheap capture+detect a few times a second and no OCR. Once a screen appears we poll fast,
+    // so a reroll (name-band fingerprint changes) re-OCRs within ~one ACTIVE_MS tick and the screen
+    // closing clears the chips within MISS_LIMIT*ACTIVE_MS. OCR (the expensive step) still runs only
+    // when the cheap signature changes, so fast polling doesn't mean constant OCR.
+    const IDLE_MS: u64 = 350;
+    const ACTIVE_MS: u64 = 90;
+    // Empty fast-ticks tolerated before clearing — ~2*90ms ≈ 180ms hide latency, while still
+    // bridging a single fade frame so the chips don't flicker.
     const MISS_LIMIT: u32 = 2;
-    const POLL_MS: u64 = 320;
 
     loop {
-        std::thread::sleep(Duration::from_millis(POLL_MS));
+        std::thread::sleep(Duration::from_millis(if active { ACTIVE_MS } else { IDLE_MS }));
 
         // Only run while the in-game overlay (or debug full-screen) is actually showing.
         if !overlay::game_overlay_active() {
@@ -655,63 +663,70 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                 last_sig.clear();
                 let _ = app.emit("augment-scan", json!({ "present": false }));
             }
+            active = false;
             miss = 0;
             continue;
         }
 
-        // Try to confirm an augment screen this tick. Outcome:
-        //   Some(Some((sig, value))) = confirmed NEW screen to show
-        //   Some(None)               = confirmed SAME screen as last (no re-emit needed)
-        //   None                     = not a confirmed augment screen this tick
-        let outcome: Option<Option<(String, Value)>> = (|| {
+        // Cheap tier: capture + detect + name-band fingerprint (no OCR). `detect_screen` validates a
+        // clean 2/3-card selection layout, so a partial/false screen returns None. The signature is
+        // layout + per-slot rarity + fingerprint, so it changes on a reroll too (rerolls keep the
+        // rarity, so rarity alone would miss them). `frame` borrows `buf`, so scope it before
+        // returning the buffer for the OCR tier below.
+        let probe: Option<(String, augment_cv::Detection, i32, i32, Vec<u8>)> = (|| {
             let (w, h, buf) = capture_for_scan(overlay::debug_on()).ok()?;
-            let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
-            // detect_screen already validates this is a clean 2/3-card selection screen
-            // (equal-width, evenly-spaced cards), so a partial/false layout returns None here.
-            let det = augment_cv::detect_screen(&frame)?;
-
-            // Signature = layout + per-slot rarity + a cheap name-band fingerprint, so we re-OCR
-            // not just when the screen changes but also when a card's text changes (a reroll keeps
-            // the same rarity, so rarity alone would miss it).
-            let sig = format!(
-                "{}|{}",
-                det.id,
-                det.cards
-                    .iter()
-                    .map(|c| format!("{}{}:{}", c.slot, c.rarity, augment_cv::card_fingerprint(&frame, c)))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            );
-            if sig == last_sig {
-                return Some(None); // same screen already shown
-            }
-
-            let cards = scan_cards(&frame, &det, &dict, w, h);
-            // The real gate: only a frame where OCR matched a known augment/item name is an actual
-            // selection screen (mirrors the harness's `cards.some(c => c.name)`).
-            if cards.iter().all(|c| c["match"].is_null()) {
-                return None;
-            }
-            let value = json!({ "present": true, "layout": det.id, "clientW": w, "clientH": h, "cards": cards });
-            Some(Some((sig, value)))
+            let (sig, det) = {
+                let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
+                let det = augment_cv::detect_screen(&frame)?;
+                let sig = format!(
+                    "{}|{}",
+                    det.id,
+                    det.cards
+                        .iter()
+                        .map(|c| format!("{}{}:{}", c.slot, c.rarity, augment_cv::card_fingerprint(&frame, c)))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                );
+                (sig, det)
+            };
+            Some((sig, det, w, h, buf))
         })();
 
-        match outcome {
-            Some(Some((sig, value))) => {
+        match probe {
+            Some((sig, det, w, h, buf)) => {
+                // A clean augment screen is up → keep polling fast.
+                active = true;
+                miss = 0;
+                if sig == last_sig {
+                    continue; // same screen already shown — no OCR, no re-emit
+                }
+                // Changed (new screen or reroll): expensive tier — OCR once, emit if names resolve.
+                let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
+                let cards = scan_cards(&frame, &det, &dict, w, h);
+                // Only a frame where OCR matched a known augment/item name is a real selection
+                // screen (mirrors the harness's `cards.some(c => c.name)`). A detect with no name
+                // match is a mid-fade/garbled frame: stay fast and retry, don't clobber what's shown.
+                if cards.iter().all(|c| c["match"].is_null()) {
+                    continue;
+                }
+                let value = json!({ "present": true, "layout": det.id, "clientW": w, "clientH": h, "cards": cards });
                 let _ = app.emit("augment-scan", value);
                 last_sig = sig;
-                miss = 0;
             }
-            Some(None) => miss = 0, // same confirmed screen still up
             None => {
-                // Not confirmed this tick — only clear after several consecutive misses.
                 if !last_sig.is_empty() {
+                    // Was showing a screen → tolerate a couple of fast misses (fade) then clear.
+                    // Stay `active` through the miss window so the clear lands quickly.
                     miss += 1;
                     if miss >= MISS_LIMIT {
                         last_sig.clear();
                         miss = 0;
+                        active = false;
                         let _ = app.emit("augment-scan", json!({ "present": false }));
                     }
+                } else {
+                    // Nothing shown, nothing detected → relax to the lazy idle cadence.
+                    active = false;
                 }
             }
         }

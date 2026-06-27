@@ -51,15 +51,44 @@
     if (slug && champAug.has(slug)) return champAug.get(slug) ?? null;
     return generic ?? null;
   }
-  // The detected card with the best (champ-aware) tier = the recommended pick.
+  // ---- Prismatic item quality (champion-specific) ----
+  // Arena prismatic items carry no win-rate field — the only signal in the data is their order in
+  // this champion's "Prismatic Items" block (best first), with a "Best Prismatic Items" cut. We
+  // bucket that rank into S/A/B/C so the in-game chips show "how good", not just "what". (A literal
+  // win-rate % would need the homeserver to add a per-item field; the build contract is ids only.)
+  const prismaticTiers = $derived.by(() => {
+    const map = new Map<number, { tier: string; rank: number; total: number; best: boolean }>();
+    const blocks = gameBuild?.itemBlocks ?? [];
+    const full =
+      blocks.find((b) => /prismatic/i.test(b.title) && !/best/i.test(b.title))?.items ??
+      blocks.find((b) => /prismatic/i.test(b.title))?.items ?? [];
+    if (!full.length) return map;
+    const bestBlock = blocks.find((b) => /best/i.test(b.title) && /prismatic/i.test(b.title))?.items;
+    const best = new Set(bestBlock ?? full.slice(0, Math.ceil(full.length * 0.25)));
+    const total = full.length;
+    full.forEach((id, i) => {
+      const p = i / total; // 0 = top of the list
+      const tier = p < 0.08 ? "S" : p < 0.25 ? "A" : p < 0.55 ? "B" : "C";
+      map.set(id, { tier, rank: i + 1, total, best: best.has(id) });
+    });
+    return map;
+  });
+  const itemRank = (id: number | null | undefined) =>
+    id != null ? (prismaticTiers.get(id) ?? null) : null;
+  // Champion-aware tier for any card — augment tier if it's an augment, else the prismatic rank tier.
+  const cardTier = (m: any): string | null => augTier(m?.slug, m?.tier) ?? (itemRank(m?.id)?.tier ?? null);
+
+  // The detected card with the best pick = lowest tier; for items, finer rank breaks ties.
   const bestSlot = $derived.by(() => {
     let slot = -1;
-    let rank = 99;
+    let score = Infinity;
     for (const c of scan?.cards ?? []) {
       if (!c.match) continue;
-      const r = TIER_RANK[augTier(c.match.slug, c.match.tier) ?? "D"] ?? 9;
-      if (r < rank) {
-        rank = r;
+      const tr = TIER_RANK[cardTier(c.match) ?? "D"] ?? 9;
+      const sub = (itemRank(c.match.id)?.rank ?? 50) * 0.01; // tie-break: better-ranked item wins
+      const s = tr + sub;
+      if (s < score) {
+        score = s;
         slot = c.slot;
       }
     }
@@ -350,11 +379,16 @@
   {#if context === "game"}
     <!-- ============ In-game overlay ============ -->
     <div class="game" bind:this={gameEl}>
+      <!-- Occluder: one near-invisible opaque pixel. Belt-and-suspenders alongside the app-side
+           fullscreen-opt disable — having any non-transparent content on top of the game gives DWM
+           a reason to keep compositing, discouraging Independent Flip from hiding the overlay. -->
+      <div class="occluder" aria-hidden="true"></div>
       <!-- Augment chips above each detected card (info only — never block the card) -->
       {#if scan?.present && scan.cards}
         {#each scan.cards.filter((c) => c.match) as c (c.slot)}
           {@const m = c.match}
-          {@const t = augTier(m?.slug, m?.tier)}
+          {@const t = cardTier(m)}
+          {@const ir = itemRank(m?.id)}
           <div
             class="aug-chip"
             class:best={c.slot === bestSlot}
@@ -370,6 +404,7 @@
                 <span class="chip-meta">
                   <i class="rar" style="color:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}">{c.rarity}</i>
                   {#if t}<i class="tier" style="color:{tierColor(t)}">{t}</i>{/if}
+                  {#if ir}<i class="rank" title="ranked #{ir.rank} of {ir.total} for this champion">#{ir.rank}{#if ir.best}<b class="bestpill">BEST</b>{/if}</i>{/if}
                 </span>
               </div>
             </div>
@@ -667,6 +702,9 @@
 
   /* ===== In-game overlay (CV augment helper) ===== */
   .game { position: absolute; inset: 0; }
+  /* Near-invisible opaque pixel (alpha ~2%) to keep DWM compositing the overlay over the game.
+     Top-left so it never sits over meaningful HUD; pointer-events:none so it never eats clicks. */
+  .occluder { position: fixed; top: 0; left: 0; width: 2px; height: 2px; background: rgba(128,128,128,0.02); pointer-events: none; }
   .aug-chip { position: absolute; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1.5px solid var(--rar); background: rgba(8,11,16,0.88); box-shadow: 0 8px 24px rgba(0,0,0,0.5); backdrop-filter: blur(8px); overflow: hidden; }
   .aug-chip.best { border-color: #ffd86b; box-shadow: 0 0 0 1px #ffd86b, 0 10px 26px rgba(0,0,0,0.55); }
   .chip-best { font-size: 10px; font-weight: 800; letter-spacing: 0.03em; color: #ffd86b; text-transform: uppercase; }
@@ -677,6 +715,8 @@
   .chip-meta { display: flex; gap: 6px; font-size: 10px; }
   .chip-meta .rar { font-style: normal; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
   .chip-meta .tier { font-style: normal; font-weight: 800; }
+  .chip-meta .rank { font-style: normal; font-weight: 700; color: #8794a4; display: inline-flex; align-items: center; gap: 4px; }
+  .chip-meta .rank .bestpill { font-size: 8px; font-weight: 800; letter-spacing: 0.04em; color: #0b1016; background: #ffd86b; border-radius: 3px; padding: 0 3px; }
 
   /* Draggable build modules */
   .g-mod { position: absolute; width: fit-content; max-width: 270px; background: rgba(8,11,16,0.92); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); backdrop-filter: blur(14px) saturate(1.15); overflow: hidden; }
