@@ -139,11 +139,13 @@ async function runBuild() {
     ),
   };
 
+  // `pnpm exec` runs the tauri CLI directly. Do NOT route through `pnpm run tauri build -- …`:
+  // unlike npm, pnpm forwards the `--` into `tauri build`, which then hands `--bundles` to cargo
+  // ("unexpected argument '--bundles'"). Passing the flag straight to the CLI avoids that.
   await spawnCommand('pnpm', [
-    'run',
+    'exec',
     'tauri',
     'build',
-    '--',
     '--bundles',
     'nsis',
   ], { cwd: root, env });
