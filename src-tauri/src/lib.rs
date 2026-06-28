@@ -1035,10 +1035,17 @@ pub fn run() {
     // msWebView2UseVisualHostingForRootView (wry's default, needed for transparency) so the flag
     // set is intact whether WebView2 merges with or replaces wry's default arg. Must run before any
     // webview is created, hence before the builder.
+    //
+    // --disable-backgrounding-occluded-windows is the second lever on the same problem: even if a
+    // window is detected as occluded, don't throttle/suspend its renderer. Belt-and-suspenders with
+    // CalculateNativeWinOcclusion (the cost is the overlay/main webviews not throttling while hidden,
+    // a small idle-CPU hit) — added so a single release has the best shot at fixing the affected
+    // machine, since the test loop (cut release → user gets in-game) is slow.
     #[cfg(windows)]
     std::env::set_var(
         "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-        "--disable-features=msWebView2UseVisualHostingForRootView,CalculateNativeWinOcclusion",
+        "--disable-features=msWebView2UseVisualHostingForRootView,CalculateNativeWinOcclusion \
+         --disable-backgrounding-occluded-windows",
     );
 
     tauri::Builder::default()
