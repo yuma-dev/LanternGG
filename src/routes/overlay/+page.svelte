@@ -70,6 +70,16 @@
     if (style === gameStyle || !gameSlug) return;
     loadGameChampion(gameSlug, style);
   }
+  // Keep the in-game build synced to the LIVE detected champion from the client-state stream — not
+  // only the one-shot overlay-champion event + mount seed. The overlay can subscribe AFTER that
+  // event fired (app or overlay webview started mid-game), which left it stuck on "build modules
+  // appear once your champion is detected" all game even though the standalone app already had the
+  // champion. Mirrors how the standalone follows ingameChampion. Loads on a real change only;
+  // game-end clearing stays with the overlay-champion event so debug mode's test champ isn't wiped.
+  $effect(() => {
+    const slug = app.client.ingameChampion?.slug ?? null;
+    if (slug && slug !== gameSlug) loadGameChampion(slug);
+  });
   // slug -> this champion's tier for that augment
   const champAug = $derived.by(() => {
     const m = new Map<string, string | null>();
