@@ -96,8 +96,30 @@ pub fn open_overlay(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
     let _ = win.set_ignore_cursor_events(true); // start click-through
     #[cfg(windows)]
-    set_overlay_exstyle(&win);
+    {
+        set_overlay_exstyle(&win);
+        disable_window_animations(&win);
+    }
     Ok(())
+}
+
+/// Turn off DWM's open/minimize/maximize/restore transition animations for the overlay window.
+/// Without this, the first interaction (or a show) plays a window min/maximize animation that
+/// flashes the overlay and snaps it back — jarring for a docked HUD that should just appear.
+#[cfg(windows)]
+fn disable_window_animations(win: &tauri::WebviewWindow) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
+    if let Ok(hwnd) = win.hwnd() {
+        let disable: i32 = 1; // BOOL TRUE
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                &disable as *const i32 as *const core::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -455,20 +477,30 @@ fn interact_tick(
     }
 
     // --- Click-through toggle from cursor position vs the page's card rects ---
+    // In game the only interactive surface is the Tab-hold panel, so gate on OUR Tab state rather
+    // than waiting for the page to clear its hit rects: releasing Tab makes the overlay click-through
+    // on the very next poll (~16ms) instead of after the JS round-trip that re-reports rects — which
+    // is what let the first post-Tab click land on the overlay instead of the game.
+    let interactive_ctx = context != "game" || tab;
+    // A few logical px of slop around each rect so a click that just barely catches an edge (or
+    // lands a frame before the cursor poll catches up) still registers as "on a card" instead of
+    // slipping through to the app underneath.
+    const HIT_MARGIN: f64 = 5.0;
     let mut p = POINT::default();
-    let inside = if unsafe { GetCursorPos(&mut p) }.is_ok() {
-        let rects = hit_rects().lock().map(|g| g.clone()).unwrap_or_default();
-        rects.iter().any(|[x, y, w, h]| {
-            let rx = ox as f64 + x * scale;
-            let ry = oy as f64 + y * scale;
-            (p.x as f64) >= rx
-                && (p.x as f64) < rx + w * scale
-                && (p.y as f64) >= ry
-                && (p.y as f64) < ry + h * scale
-        })
-    } else {
-        false
-    };
+    let inside = interactive_ctx
+        && unsafe { GetCursorPos(&mut p) }.is_ok()
+        && {
+            let m = HIT_MARGIN * scale;
+            let rects = hit_rects().lock().map(|g| g.clone()).unwrap_or_default();
+            rects.iter().any(|[x, y, w, h]| {
+                let rx = ox as f64 + x * scale - m;
+                let ry = oy as f64 + y * scale - m;
+                (p.x as f64) >= rx
+                    && (p.x as f64) < rx + w * scale + 2.0 * m
+                    && (p.y as f64) >= ry
+                    && (p.y as f64) < ry + h * scale + 2.0 * m
+            })
+        };
     // interactive over a card, click-through everywhere else
     if inside == *ignoring {
         let _ = overlay.set_ignore_cursor_events(!inside);
