@@ -5,12 +5,33 @@
   import { championInternal } from "../config";
   import { lol } from "../lol.svelte";
   import { mh } from "../mh.svelte";
+  import { app } from "../state.svelte";
+  import { setChampionOverride } from "../tauri";
 
   let { build }: { build: Build } = $props();
 
   onMount(() => {
     mh.start();
   });
+
+  // Manual in-game champion pin — deliberately unconditional: detection (and even the phase/
+  // connection signals that would gate this) can fail, which is exactly when it's needed. Any
+  // champion page can pin its champion as the one being played; the overlay follows it.
+  const pinned = $derived(
+    !!app.client.championOverride && app.client.championOverride === build.champion.slug,
+  );
+  let pinBusy = $state(false);
+  async function togglePin() {
+    if (pinBusy) return;
+    pinBusy = true;
+    try {
+      await setChampionOverride(pinned ? null : build.champion.slug);
+    } catch (e) {
+      console.error("[pin] champion override failed", e);
+    } finally {
+      pinBusy = false;
+    }
+  }
 
   // Personal record for the viewed champion, matching the current mode (arena filter for arena,
   // else all queues). Hidden when there are no games.
@@ -57,6 +78,17 @@
           >You: {myStat.games} games · <span style:color={myWr >= 50 ? "var(--pwin)" : "var(--ploss)"}>{myWr}% WR</span></span
         >
       {/if}
+      <button
+        class="pin"
+        class:on={pinned}
+        disabled={pinBusy}
+        title={pinned
+          ? "Stop treating this champion as the one you're playing"
+          : "Use this champion for the in-game overlay (when detection is wrong or blocked)"}
+        onclick={togglePin}
+      >
+        {#if pinned}📌 Playing this <span class="x">✕</span>{:else}Set as in-game champion{/if}
+      </button>
     </div>
     <div class="abilities">
       {#each abilities as ab}
@@ -123,6 +155,39 @@
     border: 1px solid var(--line-2);
     border-radius: 999px;
     padding: 3px 10px;
+  }
+  .pin {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-3);
+    background: var(--card-2);
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    padding: 3px 11px;
+    white-space: nowrap;
+    transition:
+      color 0.12s,
+      border-color 0.12s;
+  }
+  .pin:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--line-3);
+  }
+  .pin:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .pin.on {
+    color: var(--gold);
+    border-color: rgba(230, 180, 80, 0.45);
+    background: rgba(230, 180, 80, 0.08);
+  }
+  .pin.on .x {
+    color: var(--muted);
+    margin-left: 3px;
+  }
+  .pin.on:hover:not(:disabled) .x {
+    color: var(--text);
   }
   .abilities {
     display: flex;
