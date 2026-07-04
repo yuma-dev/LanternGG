@@ -55,6 +55,7 @@ fn default_client_state() -> Value {
         "lockedChampion": null,
         "hoveredChampion": null,
         "ingameChampion": null,
+        "championOverride": null,
         "autoApply": { "status": "idle", "lastChampion": null, "applied": null, "message": null }
     })
 }
@@ -66,12 +67,69 @@ fn ingame_cell() -> &'static Mutex<Value> {
     C.get_or_init(|| Mutex::new(json!({ "champion": null, "queueMode": null })))
 }
 
+/// Manual per-match champion override (a champ ref, Null = none), set from the standalone app
+/// when live-client detection is wrong or blocked (firewall). Wins over the detected champion
+/// everywhere the in-game champion is read; cleared when the match ends (live-client clear or
+/// gameflow leaving InProgress) or manually.
+fn override_cell() -> &'static Mutex<Value> {
+    static C: OnceLock<Mutex<Value>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(Value::Null))
+}
+
+/// The champion to treat as "in game": the manual override when set, else the detected one.
+fn effective_ingame_champion() -> Value {
+    if let Ok(o) = override_cell().lock() {
+        if !o.is_null() {
+            return o.clone();
+        }
+    }
+    ingame_cell().lock().ok().and_then(|c| c.get("champion").cloned()).unwrap_or(Value::Null)
+}
+
+/// The override's slug as a JSON value (string or null) — surfaced on client-state so the UI can
+/// tell a pinned champion from a detected one.
+fn override_slug() -> Value {
+    override_cell()
+        .lock()
+        .ok()
+        .and_then(|o| o.get("slug").cloned())
+        .unwrap_or(Value::Null)
+}
+
+/// Drop the override (if any) and put the overlay + client-state back on the detected champion.
+fn clear_champion_override() {
+    let had = override_cell().lock().map(|mut o| {
+        let had = !o.is_null();
+        *o = Value::Null;
+        had
+    });
+    if had.unwrap_or(false) {
+        let detected = ingame_cell()
+            .lock()
+            .ok()
+            .and_then(|c| c.pointer("/champion/slug").and_then(|v| v.as_str()).map(String::from));
+        emit_overlay_champion(detected);
+        refresh_client_state_champion();
+    }
+}
+
+/// Re-emit the last client-state snapshot with the current effective champion + override slug, so
+/// an override change reflects immediately instead of waiting for the next orchestrate poll.
+fn refresh_client_state_champion() {
+    let mut v = client_state_cell().lock().map(|g| g.clone()).unwrap_or_else(|_| default_client_state());
+    v["ingameChampion"] = effective_ingame_champion();
+    v["championOverride"] = override_slug();
+    set_client_state(v);
+}
+
 /// Client-state to push when the LCU is unreachable. The client may be closed *during a game*
 /// (single-monitor "close client during game"), so still surface the in-game champion detected via
 /// the Live Client API — that's what lets the overlay + standalone app work with the client closed.
 fn disconnected_state() -> Value {
     let ig = ingame_cell().lock().ok().map(|c| c.clone()).unwrap_or(Value::Null);
-    let champ = ig.get("champion").cloned().unwrap_or(Value::Null);
+    // The manual override counts as "in game" too — it exists precisely for the case where the
+    // Live Client API is blocked, so detection alone can't be the gate.
+    let champ = effective_ingame_champion();
     let qmode = ig.get("queueMode").cloned().unwrap_or(Value::Null);
     let ingame = !champ.is_null();
     json!({
@@ -81,6 +139,7 @@ fn disconnected_state() -> Value {
         "lockedChampion": null,
         "hoveredChampion": null,
         "ingameChampion": champ,
+        "championOverride": override_slug(),
         "autoApply": { "status": "idle", "lastChampion": null, "applied": null, "message": null }
     })
 }
@@ -525,6 +584,12 @@ async fn orchestrate() {
         let conn = cached.as_ref().unwrap();
         if phase != last_phase {
             println!("[orch] phase={phase}");
+            // The manual champion override is per-match: leaving InProgress ends it. (The
+            // live-client loop clears it too, but that path never fires when the Live Client
+            // API is blocked — the exact case the override exists for.)
+            if last_phase == "InProgress" {
+                clear_champion_override();
+            }
             last_phase = phase.clone();
         }
 
@@ -560,12 +625,9 @@ async fn orchestrate() {
         }
 
         // The in-game champion is detected separately (Live Client API, LCU-independent) and stashed
-        // in `ingame_cell`; surface it here so the snapshot carries it even when the client is open.
-        let ingame_champ = ingame_cell()
-            .lock()
-            .ok()
-            .and_then(|c| c.get("champion").cloned())
-            .unwrap_or(Value::Null);
+        // in `ingame_cell`; surface it here (manual override wins) so the snapshot carries it even
+        // when the client is open.
+        let ingame_champ = effective_ingame_champion();
 
         set_client_state(json!({
             "connected": true,
@@ -574,6 +636,7 @@ async fn orchestrate() {
             "lockedChampion": locked_ref,
             "hoveredChampion": hovered_ref,
             "ingameChampion": ingame_champ,
+            "championOverride": override_slug(),
             "autoApply": auto,
         }));
 
@@ -946,7 +1009,12 @@ async fn ingame_champion_loop() {
                     if let Ok(mut c) = ingame_cell().lock() {
                         *c = json!({ "champion": champ, "queueMode": mode });
                     }
-                    emit_overlay_champion(Some(slug.clone()));
+                    // A manual override wins: keep detection updated in the cell, but don't let a
+                    // detection change flip the overlay away from the pinned champion.
+                    let overridden = override_cell().lock().map(|o| !o.is_null()).unwrap_or(false);
+                    if !overridden {
+                        emit_overlay_champion(Some(slug.clone()));
+                    }
                     last_slug = Some(slug);
                 }
             }
@@ -958,7 +1026,12 @@ async fn ingame_champion_loop() {
                         if let Ok(mut c) = ingame_cell().lock() {
                             *c = json!({ "champion": null, "queueMode": null });
                         }
+                        // Game over — the per-match override ends with it.
+                        if let Ok(mut o) = override_cell().lock() {
+                            *o = Value::Null;
+                        }
                         emit_overlay_champion(None);
+                        refresh_client_state_champion();
                         last_slug = None;
                         miss = 0;
                     }
@@ -971,6 +1044,33 @@ async fn ingame_champion_loop() {
 #[tauri::command]
 fn set_overlay_champion(slug: Option<String>) {
     emit_overlay_champion(slug);
+}
+
+/// Manually pin the champion being played this match (or clear with None). Wins over Live Client
+/// detection in the client-state snapshot and the overlay; auto-cleared when the match ends.
+#[tauri::command]
+async fn set_champion_override(slug: Option<String>) -> Result<(), String> {
+    match slug {
+        Some(s) => {
+            let rd = riotdata::load().await?;
+            let champ = rd
+                .resolve_champ_key(&s)
+                .and_then(|k| rd.champ_ref(k))
+                .ok_or_else(|| format!("unknown champion: {s}"))?;
+            let norm = champ.get("slug").and_then(|v| v.as_str()).unwrap_or(&s).to_string();
+            if let Ok(mut o) = override_cell().lock() {
+                *o = champ;
+            }
+            println!("[override] in-game champion pinned: {norm}");
+            emit_overlay_champion(Some(norm));
+            refresh_client_state_champion();
+        }
+        None => {
+            println!("[override] in-game champion override cleared");
+            clear_champion_override();
+        }
+    }
+    Ok(())
 }
 
 /// Bring the main companion window to the foreground (used by the overlay's "Open" action).
@@ -1148,6 +1248,7 @@ pub fn run() {
             scan_augments,
             set_overlay_debug,
             set_overlay_champion,
+            set_champion_override,
             show_main_window,
             get_settings,
             set_settings,

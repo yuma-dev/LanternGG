@@ -191,6 +191,8 @@ export interface ClientState {
   lockedChampion: ChampRef | null;
   hoveredChampion: ChampRef | null;
   ingameChampion: ChampRef | null;
+  /** Slug of a manually pinned in-game champion (wins over detection), null/absent = detected. */
+  championOverride?: string | null;
   autoApply: {
     status: "idle" | "scraping" | "applied" | "error";
     lastChampion: ChampRef | null;

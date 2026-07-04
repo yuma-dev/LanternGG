@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from "../state.svelte";
+  import { setChampionOverride } from "../tauri";
 
   const c = $derived(app.client);
   const applyStatus = $derived(app.applyStatus);
@@ -10,6 +11,29 @@
   // The build you're looking at (that's what Re-apply pushes).
   const champ = $derived(app.build?.champion ?? c.lockedChampion);
   const applied = $derived(c.autoApply.applied);
+
+  // Manual in-game champion pin: while a game runs, the viewed champion can be pinned as the one
+  // being played (overrides Live Client detection — for when it's blocked or wrong). The pin chip
+  // shows on the pinned champion's page; the pin button whenever detection disagrees with the view.
+  const pinned = $derived(!!c.championOverride && c.championOverride === app.build?.champion.slug);
+  const canPin = $derived(
+    c.phase === "InProgress" &&
+      !!app.build &&
+      !pinned &&
+      c.ingameChampion?.slug !== app.build.champion.slug,
+  );
+  let pinBusy = $state(false);
+  async function togglePin(set: boolean) {
+    if (pinBusy || !app.build) return;
+    pinBusy = true;
+    try {
+      await setChampionOverride(set ? app.build.champion.slug : null);
+    } catch (e) {
+      console.error("[pin] champion override failed", e);
+    } finally {
+      pinBusy = false;
+    }
+  }
   const styleLabel = $derived(
     app.build?.availableStyles.find((s) => s.param === app.style)?.label ?? "Recommended",
   );
@@ -32,6 +56,16 @@
       {#if champ}<b>{champ.name}</b>{/if}
       <span class="status">{statusText}</span>
     </span>
+
+    {#if pinned}
+      <button class="pin on" title="Stop treating this champion as the one you're playing" onclick={() => togglePin(false)} disabled={pinBusy}>
+        📌 Playing this <span class="x">✕</span>
+      </button>
+    {:else if canPin}
+      <button class="pin" title="Use this champion for the in-game overlay (detection wrong or blocked)" onclick={() => togglePin(true)} disabled={pinBusy}>
+        Set as in-game champion
+      </button>
+    {/if}
 
     {#if applied && !outOfSync}
       <div class="flags">
@@ -101,6 +135,39 @@
   .status {
     font-size: 12px;
     color: var(--text-3);
+  }
+  .pin {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-2);
+    background: var(--card-2);
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    padding: 5px 11px;
+    white-space: nowrap;
+    transition:
+      color 0.12s,
+      border-color 0.12s;
+  }
+  .pin:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--line-3);
+  }
+  .pin:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .pin.on {
+    color: var(--gold);
+    border-color: rgba(230, 180, 80, 0.45);
+    background: rgba(230, 180, 80, 0.08);
+  }
+  .pin.on .x {
+    color: var(--muted);
+    margin-left: 3px;
+  }
+  .pin.on:hover:not(:disabled) .x {
+    color: var(--text);
   }
   .flags {
     display: flex;

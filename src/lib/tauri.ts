@@ -154,6 +154,11 @@ export function onOverlayChampion(cb: (slug: string | null) => void): Promise<Un
   return listen<{ slug: string | null }>("overlay-champion", (e) => cb(e.payload.slug));
 }
 
+// Manually pin the champion being played this match (null clears). Wins over Live Client
+// detection in client-state and the overlay; the backend auto-clears it when the match ends.
+export const setChampionOverride = (slug: string | null) =>
+  invoke("set_champion_override", { slug });
+
 // ----- Personal match history & stats -----
 // The `-1700` queueId is a sentinel meaning "all arena variants" (1700/1704/1710); the
 // backend expands it. `null`/absent queueId = every queue.
