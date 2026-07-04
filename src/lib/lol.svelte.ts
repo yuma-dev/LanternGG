@@ -31,6 +31,7 @@ class LolData {
   ready = $state(false);
   items = new Map<number, string>(); // id -> name
   spells = new Map<string, { name: string; file: string }>(); // internal -> display + icon file
+  spellsByKey = new Map<number, string>(); // numeric spell key (e.g. 4 = Flash) -> internal id
   perks = new Map<number, Perk>(); // perk id -> perk
   styles = new Map<number, RuneStyle>(); // style id -> tree
   // Per-champion ability icons (passive/Q/W/E/R), keyed by Data Dragon internal id. Loaded on
@@ -82,6 +83,21 @@ class LolData {
       name: s?.name ?? internal.replace(/^Summoner/, ""),
       icon: `${DD}/${this.version}/img/spell/${s?.file ?? internal + ".png"}`,
     };
+  }
+  /** Resolve a summoner-spell icon from its numeric id (as stored in match history). */
+  spellIconById(key: number): string | null {
+    const internal = this.spellsByKey.get(key);
+    if (!internal) return null;
+    return this.spellView(internal).icon;
+  }
+  /** Data Dragon profile-icon URL for a numeric profileIconId. */
+  profileIcon(id: number | null | undefined): string | null {
+    if (id == null) return null;
+    return `${DD}/${this.version}/img/profileicon/${id}.png`;
+  }
+  /** Champion square-icon URL from a Data Dragon internal id ("Aatrox"). */
+  championIcon(internal: string): string {
+    return `${DD}/${this.version}/img/champion/${internal}.png`;
   }
   perkIcon(id: number) {
     const p = this.perks.get(id);
@@ -152,6 +168,8 @@ async function load() {
     }
     for (const [internal, info] of Object.entries<any>(spells.data ?? {})) {
       lol.spells.set(internal, { name: info.name, file: info.image?.full ?? internal + ".png" });
+      const key = Number(info.key);
+      if (Number.isFinite(key)) lol.spellsByKey.set(key, internal);
     }
     for (const style of runes as RuneStyle[]) {
       lol.styles.set(style.id, style);

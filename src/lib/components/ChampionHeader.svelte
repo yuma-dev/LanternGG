@@ -1,10 +1,26 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { Build } from "../types";
   import { modeSubtitle, tierColor } from "../ui";
   import { championInternal } from "../config";
   import { lol } from "../lol.svelte";
+  import { mh } from "../mh.svelte";
 
   let { build }: { build: Build } = $props();
+
+  onMount(() => {
+    mh.start();
+  });
+
+  // Personal record for the viewed champion, matching the current mode (arena filter for arena,
+  // else all queues). Hidden when there are no games.
+  const myStat = $derived.by(() => {
+    const id = build.champion.id;
+    if (!id) return undefined;
+    const queue = build.mode === "arena" ? -1700 : null;
+    return mh.champStatForQueue(id, queue);
+  });
+  const myWr = $derived(myStat && myStat.games ? Math.round((myStat.wins / myStat.games) * 100) : null);
 
   const internal = $derived(championInternal(build.champion.icon));
   $effect(() => {
@@ -36,6 +52,11 @@
     <div class="title">
       <span class="name">{build.champion.name}</span>
       <span class="sub">{modeSubtitle(build.mode)}</span>
+      {#if myStat && myWr != null}
+        <span class="mystat tabnum"
+          >You: {myStat.games} games · <span style:color={myWr >= 50 ? "var(--pwin)" : "var(--ploss)"}>{myWr}% WR</span></span
+        >
+      {/if}
     </div>
     <div class="abilities">
       {#each abilities as ab}
@@ -93,6 +114,15 @@
     font-size: 14px;
     color: var(--text-3);
     font-weight: 500;
+  }
+  .mystat {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-3);
+    background: var(--card-2);
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    padding: 3px 10px;
   }
   .abilities {
     display: flex;

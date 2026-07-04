@@ -14,6 +14,9 @@ const DEFAULT_CLIENT: ClientState = {
 };
 
 class AppState {
+  // Which top-level page is showing. "main" = browse/build; "profile" = personal match history.
+  page = $state<"main" | "profile">("main");
+
   // selection
   mode = $state<Mode>("sr");
   champion = $state<ChampRef | null>(null);
@@ -134,14 +137,21 @@ class AppState {
 
   /** Return to the home screen (no active champion/build). */
   home() {
+    this.page = "main";
     this.champion = null;
     this.build = null;
     this.error = null;
     this.seq++; // cancel any in-flight fetch
   }
 
+  /** Open the personal match-history / stats page. */
+  openProfile() {
+    this.page = "profile";
+  }
+
   /** Pick a champion (optionally with mode/lane) and fetch its build. */
   select(champ: ChampRef, opts?: { mode?: Mode; lane?: string | null; style?: string }) {
+    this.page = "main";
     this.fromAuto = false;
     this.champion = champ;
     if (opts?.mode) this.mode = opts.mode;
@@ -151,6 +161,7 @@ class AppState {
   }
 
   setMode(mode: Mode) {
+    this.page = "main"; // mode tabs always return to the browse view
     if (mode === this.mode) return;
     this.mode = mode;
     if (mode !== "sr") this.lane = null;

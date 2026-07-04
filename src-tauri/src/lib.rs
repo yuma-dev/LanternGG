@@ -11,9 +11,11 @@ mod wgc;
 mod fsopt;
 mod lcu;
 mod liveclient;
+mod match_sync;
 mod overlay;
 mod riotdata;
 mod settings;
+mod store;
 
 use riotdata::RiotData;
 use serde_json::{json, Value};
@@ -1020,6 +1022,90 @@ fn set_overlay_layout(app: tauri::AppHandle, layout: settings::OverlayLayout) {
     crate::settings::save_layout(&app, layout);
 }
 
+// ---------------------------------------------------------------------------
+// Match history & personal stats (see docs/match-history-spec.md §3 — the contract).
+// All shapes serialize camelCase via serde on the store structs; these commands are thin
+// wrappers over the SQLite store and always work with the LCU disconnected (serving from the
+// last-known `active_puuid`).
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MhStatus {
+    connected: bool,
+    account: Option<store::MhAccount>,
+    syncing: bool,
+    backfill_done: bool,
+    total_games: i64,
+    full_games: i64,
+    last_sync_ms: Option<i64>,
+}
+
+#[tauri::command]
+fn mh_status() -> MhStatus {
+    let puuid = store::active_puuid();
+    let account = puuid.as_deref().and_then(store::account);
+    let (total, full, backfill) = match puuid.as_deref() {
+        Some(p) => (store::total_games(p), store::full_games(p), store::backfill_done(p)),
+        None => (0, 0, false),
+    };
+    MhStatus {
+        connected: match_sync::connected(),
+        account,
+        syncing: match_sync::syncing(),
+        backfill_done: backfill,
+        total_games: total,
+        full_games: full,
+        last_sync_ms: match_sync::last_sync_ms(),
+    }
+}
+
+#[tauri::command]
+fn mh_matches(offset: i64, limit: i64, queue_id: Option<i64>) -> store::MhPage {
+    match store::active_puuid() {
+        Some(p) => store::matches(&p, offset, limit, queue_id),
+        None => store::MhPage { total: 0, matches: Vec::new() },
+    }
+}
+
+#[tauri::command]
+fn mh_teammates(limit: i64) -> Vec<store::MhTeammate> {
+    match store::active_puuid() {
+        Some(p) => store::teammates(&p, limit),
+        None => Vec::new(),
+    }
+}
+
+#[tauri::command]
+fn mh_augment_stats() -> Vec<store::MhAugmentStat> {
+    match store::active_puuid() {
+        Some(p) => store::augment_stats(&p),
+        None => Vec::new(),
+    }
+}
+
+#[tauri::command]
+fn mh_champion_stats(queue_id: Option<i64>) -> Vec<store::MhChampStat> {
+    match store::active_puuid() {
+        Some(p) => store::champion_stats(&p, queue_id),
+        None => Vec::new(),
+    }
+}
+
+#[tauri::command]
+fn mh_summary() -> store::MhSummary {
+    match store::active_puuid() {
+        Some(p) => store::summary(&p),
+        None => store::summary(""), // returns the empty summary
+    }
+}
+
+/// Kick an out-of-band sync pass. No-op if disconnected (the loop simply finds no client).
+#[tauri::command]
+fn mh_force_sync() {
+    match_sync::request_force_sync();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Disable Chromium's native window occlusion detection for our WebView2 windows. When a
@@ -1068,11 +1154,26 @@ pub fn run() {
             get_overlay_layout,
             set_overlay_layout,
             overlay::overlay_set_hit_rects,
+            mh_status,
+            mh_matches,
+            mh_teammates,
+            mh_augment_stats,
+            mh_champion_stats,
+            mh_summary,
+            mh_force_sync,
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
             settings::load(app.handle()); // hydrate the global before the loops below start reading it
             settings::load_layout(app.handle()); // hydrate the overlay layout the overlay reads on mount
+            // Open the local match-history store before spawning its sync task (which needs it).
+            // A failure here (unwritable data dir) degrades to an in-memory store — the mh_*
+            // commands are registered unconditionally, so `db()` must always be initialized.
+            if let Err(e) = store::init(app.handle()) {
+                eprintln!("[mh] store init failed ({e}); using in-memory store");
+                store::init_memory();
+            }
+            tauri::async_runtime::spawn(match_sync::run(app.handle().clone()));
             tauri::async_runtime::spawn(orchestrate());
             // Detect the in-game champion from the Live Client API, independent of the LCU (works
             // with the League client closed during the game).

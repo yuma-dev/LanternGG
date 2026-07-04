@@ -79,6 +79,103 @@ export interface Augment {
   desc: string | null;
 }
 
+// ----- Match history & personal stats (mirrors the Rust serde camelCase shapes) -----
+
+export interface MhAccount {
+  puuid: string;
+  riotId: string; // "Name#TAG" or ""
+  profileIconId: number | null;
+  summonerLevel: number | null;
+}
+export interface MhStatus {
+  connected: boolean; // LCU currently reachable
+  account: MhAccount | null; // active account (live or last-known)
+  syncing: boolean; // backfill or post-game finalize in flight
+  backfillDone: boolean;
+  totalGames: number; // matches stored for the active account
+  fullGames: number; // matches with detail == 'full'
+  lastSyncMs: number | null;
+}
+export interface MhParticipant {
+  puuid: string | null;
+  riotId: string;
+  championId: number;
+  teamId: number;
+  subteamId: number | null; // arena 1..8, else null
+  placement: number | null; // arena 1..8, else null
+  win: boolean;
+  kills: number;
+  deaths: number;
+  assists: number;
+  damage: number;
+  damageTaken: number;
+  healed: number;
+  gold: number;
+  cs: number;
+  level: number;
+  items: number[]; // 7 slots, 0 = empty, index 6 = trinket
+  augments: number[]; // arena augment ids (non-zero only)
+  spells: number[]; // [spell1Id, spell2Id]
+  keystone: number | null;
+  subStyle: number | null;
+  isSelf: boolean;
+}
+export interface MhMatch {
+  gameId: number;
+  queueId: number;
+  mode: string; // gameMode: "CLASSIC" | "ARAM" | "CHERRY" | ...
+  gameCreationMs: number;
+  gameDurationSec: number;
+  gameVersion: string | null;
+  detail: "list" | "eog" | "full";
+  me: MhParticipant;
+  participants: MhParticipant[]; // all (includes me); just [me] while detail == 'list'
+}
+export interface MhPage {
+  total: number;
+  matches: MhMatch[];
+}
+export interface MhTeammate {
+  puuid: string;
+  riotId: string;
+  games: number;
+  wins: number;
+  lastPlayedMs: number;
+  championIds: number[]; // their most recent champions, newest first, up to 3
+}
+export interface MhAugmentStat {
+  augmentId: number;
+  games: number;
+  wins: number; // placement <= 4
+  top1: number;
+  placementSum: number; // avg = placementSum / games
+}
+export interface MhChampStat {
+  championId: number;
+  games: number;
+  wins: number;
+  kills: number;
+  deaths: number;
+  assists: number; // sums
+  placementSum: number; // arena games only contribute; 0 otherwise
+  arenaGames: number;
+}
+export interface MhSummary {
+  games: number;
+  wins: number;
+  last20: { games: number; wins: number };
+  kills: number;
+  deaths: number;
+  assists: number; // sums over all games
+  arena: { games: number; top1: number; top4: number; placementSum: number };
+  topChampions: MhChampStat[]; // top 5 by games
+}
+export type MhUpdateReason = "backfill" | "new-match" | "finalized" | "sync";
+export interface MhUpdate {
+  reason: MhUpdateReason;
+  totalGames: number;
+}
+
 export interface ClientState {
   connected: boolean;
   phase:

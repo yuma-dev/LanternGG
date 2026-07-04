@@ -17,10 +17,16 @@
       {#each MODES as m}
         <button
           class="tab"
-          class:active={app.mode === m.id}
+          class:active={app.page === "main" && app.mode === m.id}
           onclick={() => app.setMode(m.id)}>{m.label}</button
         >
       {/each}
+      <span class="divider"></span>
+      <button
+        class="tab"
+        class:active={app.page === "profile"}
+        onclick={() => app.openProfile()}>My Stats</button
+      >
     </nav>
   </div>
 
@@ -100,6 +106,12 @@
     gap: 4px;
     height: 100%;
     align-items: stretch;
+  }
+  .divider {
+    width: 1px;
+    background: var(--line-2);
+    margin: 14px 6px;
+    align-self: stretch;
   }
   .tab {
     display: flex;

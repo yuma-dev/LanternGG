@@ -111,6 +111,30 @@ impl Lcu {
         self.get("/lol-summoner/v1/current-summoner").await
     }
 
+    /// A page of the match list for `puuid`. Response shape: `{ games: { games: [...] } }`,
+    /// where each game carries ONLY the local player's participant — the per-game detail
+    /// endpoint is needed for the full scoreboard. `beg`/`end` are inclusive indices
+    /// (newest-first): 0..99, 100..199, … Deep offsets may be rejected by the service; the
+    /// caller treats an error/empty page as the cap.
+    pub async fn match_list(&self, puuid: &str, beg: u32, end: u32) -> Result<Value, String> {
+        self.get(&format!(
+            "/lol-match-history/v1/products/lol/{puuid}/matches?begIndex={beg}&endIndex={end}"
+        ))
+        .await
+    }
+
+    /// Full detail for one game: all `participants` + `participantIdentities` (puuid, gameName,
+    /// tagLine). This is the canonical record we persist as `detail='full'`.
+    pub async fn match_detail(&self, game_id: i64) -> Result<Value, String> {
+        self.get(&format!("/lol-match-history/v1/games/{game_id}")).await
+    }
+
+    /// End-of-game stats block, available the instant a game ends (404 before). Its shape differs
+    /// from match-history; normalize best-effort. Returns an error before the block exists.
+    pub async fn eog_stats_block(&self) -> Result<Value, String> {
+        self.get("/lol-end-of-game/v1/eog-stats-block").await
+    }
+
     async fn post(&self, path: &str, body: Value) -> Result<Value, String> {
         let resp = self
             .client

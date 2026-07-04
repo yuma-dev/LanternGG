@@ -2,7 +2,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Build, ChampRef, ClientState, Mode } from "./types";
+import type {
+  Build,
+  ChampRef,
+  ClientState,
+  Mode,
+  MhAugmentStat,
+  MhChampStat,
+  MhPage,
+  MhStatus,
+  MhSummary,
+  MhTeammate,
+  MhUpdate,
+} from "./types";
 
 export interface BuildQuery {
   champion: string;
@@ -140,6 +152,23 @@ export const setOverlayChampion = (slug: string | null) =>
   invoke("set_overlay_champion", { slug });
 export function onOverlayChampion(cb: (slug: string | null) => void): Promise<UnlistenFn> {
   return listen<{ slug: string | null }>("overlay-champion", (e) => cb(e.payload.slug));
+}
+
+// ----- Personal match history & stats -----
+// The `-1700` queueId is a sentinel meaning "all arena variants" (1700/1704/1710); the
+// backend expands it. `null`/absent queueId = every queue.
+export const mhStatus = () => invoke<MhStatus>("mh_status");
+export const mhMatches = (offset: number, limit: number, queueId?: number | null) =>
+  invoke<MhPage>("mh_matches", { offset, limit, queueId: queueId ?? null });
+export const mhTeammates = (limit: number) => invoke<MhTeammate[]>("mh_teammates", { limit });
+export const mhAugmentStats = () => invoke<MhAugmentStat[]>("mh_augment_stats");
+export const mhChampionStats = (queueId?: number | null) =>
+  invoke<MhChampStat[]>("mh_champion_stats", { queueId: queueId ?? null });
+export const mhSummary = () => invoke<MhSummary>("mh_summary");
+export const mhForceSync = () => invoke<null>("mh_force_sync");
+
+export function onMatchHistoryUpdated(cb: (u: MhUpdate) => void): Promise<UnlistenFn> {
+  return listen<MhUpdate>("match-history-updated", (e) => cb(e.payload));
 }
 
 // ----- Custom window controls (decorations are off) -----

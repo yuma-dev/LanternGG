@@ -7,6 +7,7 @@
   import BuildView from "$lib/components/BuildView.svelte";
   import ArenaView from "$lib/components/ArenaView.svelte";
   import HomeScreen from "$lib/components/HomeScreen.svelte";
+  import ProfileView from "$lib/components/profile/ProfileView.svelte";
   import ClientBar from "$lib/components/ClientBar.svelte";
   import Settings from "$lib/components/Settings.svelte";
   import UpdateBanner from "$lib/components/UpdateBanner.svelte";
@@ -55,7 +56,9 @@
 
   <div class="content">
     <div class="inner">
-      {#if !app.champion}
+      {#if app.page === "profile"}
+        <ProfileView />
+      {:else if !app.champion}
         <HomeScreen />
       {:else}
         <ClientBar />

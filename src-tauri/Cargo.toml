@@ -28,10 +28,12 @@ serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 sysinfo = "0.33"
 base64 = "0.22"
-tokio = { version = "1", features = ["time", "sync"] }
+tokio = { version = "1", features = ["time", "sync", "macros"] }
 # PNG decode (fixture parity test) + encode (debug capture dump). default-features off keeps it
 # lean — we only need PNG.
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Local match-history store. `bundled` compiles SQLite in so there's no system dependency.
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 # Pinned to the versions Tauri 2.11 already resolves (see Cargo.lock) so the

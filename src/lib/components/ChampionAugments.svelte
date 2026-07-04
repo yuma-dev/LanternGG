@@ -1,9 +1,15 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { RARITY_ACCENT, tierColor } from "../ui";
   import { augmentIcon } from "../config";
+  import { mh } from "../mh.svelte";
 
   let { augments }: { augments: { id: number; slug: string; tier: string | null; rarity: string }[] } =
     $props();
+
+  onMount(() => {
+    mh.start();
+  });
 
   const RARITIES = ["prismatic", "gold", "silver"] as const;
   let rarity = $state<string>("prismatic");
@@ -44,6 +50,12 @@
       <div class="aug">
         <img src={icon(a.slug)} alt={prettify(a.slug)} title={prettify(a.slug)} />
         <span class="nm">{prettify(a.slug)}</span>
+        {#if mh.augStat(a.id)}
+          {@const s = mh.augStat(a.id)}
+          {#if s}
+            <span class="you tabnum">you: {s.games}g · avg {(s.placementSum / s.games).toFixed(1)}</span>
+          {/if}
+        {/if}
         {#if a.tier}
           <span class="tier" style:color={tierColor(a.tier)} style:background={tierColor(a.tier) + "1e"}
             >{a.tier}</span
@@ -114,6 +126,15 @@
     font-weight: 500;
     line-height: 1.15;
     min-width: 0;
+  }
+  .you {
+    font-size: 10px;
+    color: var(--text-3);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 6px;
+    white-space: nowrap;
   }
   .tier {
     font-size: 11px;

@@ -35,6 +35,20 @@
   --e: #5b9dff;
   --r: #e8b84d;
 
+  /* match-history / placement results */
+  --p1: #e6b450; /* 1st — gold */
+  --pwin: #1fd187; /* 2nd–4th / victory — green */
+  --ploss: #f0616b; /* 5th–8th / defeat — red */
+  /* arena subteam accents */
+  --st-poro: #ff8fab;
+  --st-minion: #4cc2ff;
+  --st-scuttle: #3ddc97;
+  --st-krug: #ffa94d;
+  --st-raptor: #ff6b6b;
+  --st-sentinel: #b197fc;
+  --st-wolf: #94a3b8;
+  --st-gromp: #a3d977;
+
   --mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
@@ -114,6 +128,22 @@ input::placeholder {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* Skeleton shimmer for progressively-filled (list/eog) matches. */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+.shimmer {
+  background: linear-gradient(90deg, var(--card-2) 25%, var(--line) 50%, var(--card-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
 }
 
 .tabnum {
