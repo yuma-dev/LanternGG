@@ -771,10 +771,14 @@ pub fn augment_stats(owner: &str) -> Vec<MhAugmentStat> {
     let mut agg: HashMap<i64, MhAugmentStat> = HashMap::new();
     for (aug_json, placement, win) in rows {
         let place = placement.unwrap_or(0);
+        // Dedupe within the game: rows written before normalization deduped repeated
+        // playerAugment slot ids may still carry duplicates, and one game must count once.
+        let mut seen = Vec::new();
         for id in parse_ids(&aug_json) {
-            if id == 0 {
+            if id == 0 || seen.contains(&id) {
                 continue;
             }
+            seen.push(id);
             let e = agg.entry(id).or_insert(MhAugmentStat {
                 augment_id: id,
                 games: 0,
