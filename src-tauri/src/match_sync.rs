@@ -89,7 +89,9 @@ fn part_from_stats(
     let mut augments = Vec::new();
     for k in ["playerAugment1", "playerAugment2", "playerAugment3", "playerAugment4", "playerAugment5", "playerAugment6"] {
         let a = i(&stats, k);
-        if a != 0 {
+        // The LCU can repeat an id across playerAugment slots — dedupe so per-augment stats
+        // never count one game twice.
+        if a != 0 && !augments.contains(&a) {
             augments.push(a);
         }
     }
@@ -324,7 +326,8 @@ fn eog_player(pl: &Value, team_id: i64, cherry: bool, self_puuid: &str) -> PartR
     let mut augments = Vec::new();
     for k in ["playerAugment1", "playerAugment2", "playerAugment3", "playerAugment4", "playerAugment5", "playerAugment6"] {
         let a = read(k);
-        if a != 0 {
+        // Same dedupe as the match-history path — repeated slot ids must not double-count.
+        if a != 0 && !augments.contains(&a) {
             augments.push(a);
         }
     }

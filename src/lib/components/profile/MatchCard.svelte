@@ -92,7 +92,8 @@
 
     {#if arena && me.augments.length}
       <div class="augs">
-        {#each me.augments.slice(0, 6) as aid (aid)}
+        <!-- Key by slot, not id — the LCU can repeat an augment id across playerAugment slots. -->
+        {#each me.augments.slice(0, 6) as aid, i (i)}
           {@const info = mh.augment(aid)}
           {#if info.icon}
             <img class="aug r{info.rarity}" src={info.icon} alt={info.name} title={info.name} />

@@ -74,7 +74,7 @@
           >
           <span class="gkda tabnum">{g.k} / {g.d} / {g.a}</span>
         </div>
-        {#each g.players as p (p.riotId + p.championId)}
+        {#each g.players as p, pi (pi)}
           {@render playerRow(p, accent)}
         {/each}
       </div>
@@ -86,7 +86,7 @@
           <span class="gname" style:color={g.color}>{g.label}</span>
           <span class="gkda tabnum">{g.k} / {g.d} / {g.a}</span>
         </div>
-        {#each g.players as p (p.riotId + p.championId)}
+        {#each g.players as p, pi (pi)}
           {@render playerRow(p, g.color)}
         {/each}
       </div>
