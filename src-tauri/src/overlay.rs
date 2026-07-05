@@ -238,6 +238,8 @@ fn tracker_loop(app: AppHandle) {
 
     let mut shown = false;
     let mut ignoring = true; // current click-through state
+    // Screen position of the flip-breaker pixel while it's up (None = hidden). See flipbreak.rs.
+    let mut breaker_at: Option<(i32, i32)> = None;
     let mut last_diag = Instant::now() - Duration::from_secs(10);
     let mut last_geom: Option<(i32, i32, i32, i32)> = None;
     let mut last_fgw: isize = 0; // previous foreground window (re-raise on change)
@@ -274,6 +276,9 @@ fn tracker_loop(app: AppHandle) {
         // --- Debug full-screen mode: cover the whole primary monitor, always visible, no window
         // tracking. Lets an Arena VOD played fullscreen drive the augment UI + detection. ---
         if debug_on() {
+            if breaker_at.take().is_some() {
+                crate::flipbreak::hide();
+            }
             if let Some(r) = primary_monitor_rect() {
                 let scale = overlay.scale_factor().unwrap_or(1.0);
                 let (ox, oy, ow, oh) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
@@ -390,6 +395,9 @@ fn tracker_loop(app: AppHandle) {
 
         let Some(chwnd) = client else {
             set_game_shown(false);
+            if breaker_at.take().is_some() {
+                crate::flipbreak::hide();
+            }
             if shown {
                 let _ = overlay.hide();
                 shown = false;
@@ -408,6 +416,9 @@ fn tracker_loop(app: AppHandle) {
         if cw < 200 || ch < 200 {
             // minimized / collapsed
             set_game_shown(false);
+            if breaker_at.take().is_some() {
+                crate::flipbreak::hide();
+            }
             if shown {
                 let _ = overlay.hide();
                 shown = false;
@@ -508,6 +519,24 @@ fn tracker_loop(app: AppHandle) {
         last_fgw = fgw.0 as isize;
         // Let the auto-scan loop know the in-game overlay is up (only in game context).
         set_game_shown(shown && context == "game");
+
+        // Flip breaker: while the in-game overlay is up, park a 1px non-layered window on the
+        // game's bottom-left corner so DWM keeps the game composited (layered windows like our
+        // overlay are ignored by the occlusion test that decides independent flip — see
+        // flipbreak.rs). Hidden the moment the overlay isn't over a game.
+        if shown && context == "game" {
+            let pos = (cl, ct + ch - 1);
+            if breaker_at != Some(pos) {
+                crate::flipbreak::show_at(pos.0, pos.1);
+                if breaker_at.is_none() {
+                    dlog(&format!("[flipbreak] shown at ({},{})", pos.0, pos.1));
+                }
+                breaker_at = Some(pos);
+            }
+        } else if breaker_at.take().is_some() {
+            crate::flipbreak::hide();
+            dlog("[flipbreak] hidden");
+        }
 
         // Tell the page where the client sits inside the overlay (logical px).
         if tick.is_multiple_of(4) || last_geom == Some(geom) {

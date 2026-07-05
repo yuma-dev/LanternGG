@@ -8,6 +8,8 @@ mod hotkeys;
 #[cfg(windows)]
 mod wgc;
 #[cfg(windows)]
+mod flipbreak;
+#[cfg(windows)]
 mod fsopt;
 mod lcu;
 mod liveclient;
