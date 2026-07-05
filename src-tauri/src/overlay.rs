@@ -42,15 +42,84 @@ pub fn game_overlay_active() -> bool {
     debug_on() || GAME_SHOWN.load(Ordering::Relaxed)
 }
 
-/// Append a diagnostic line to %TEMP%\lanterngg-overlay.log (and stdout). Lets us debug "the
-/// overlay doesn't show" on machines we can't reach — the file shows whether League windows are
-/// found, the overlay is shown, monitor geometry, etc.
+/// Append a diagnostic line to this run's overlay log (and stdout). Lets us debug "the overlay
+/// doesn't show" on machines we can't reach — the file shows whether League windows are found,
+/// the overlay is shown, monitor geometry, etc.
+///
+/// One file per app run, named by start time, kept permanently under
+/// `%APPDATA%\gg.lantern.app\logs` (pruned to the newest [`LOG_KEEP`]) — so a session that
+/// exhibited the bug can still be collected after the app was restarted.
 pub(crate) fn dlog(msg: &str) {
     println!("{msg}");
     use std::io::Write;
-    let path = std::env::temp_dir().join("lanterngg-overlay.log");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "{msg}");
+    static PATH: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+    let path = PATH.get_or_init(init_log_file);
+    if let Some(path) = path {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{msg}");
+        }
+    }
+}
+
+const LOG_KEEP: usize = 20;
+
+/// Create `%APPDATA%\gg.lantern.app\logs`, prune old overlay logs, and pick this run's file name
+/// (UTC start time). Called once, lazily, from the first `dlog`.
+fn init_log_file() -> Option<std::path::PathBuf> {
+    let dir = std::path::PathBuf::from(std::env::var_os("APPDATA")?)
+        .join("gg.lantern.app")
+        .join("logs");
+    std::fs::create_dir_all(&dir).ok()?;
+
+    // Prune: keep the newest LOG_KEEP-1 existing logs (plus the one this run creates). Names sort
+    // chronologically, so lexicographic order is enough.
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let mut logs: Vec<_> = entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("overlay-") && n.ends_with(".log"))
+            })
+            .collect();
+        logs.sort();
+        for old in logs.iter().rev().skip(LOG_KEEP - 1) {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some(dir.join(format!("overlay-{}.log", utc_stamp(secs))))
+}
+
+/// `YYYYMMDD-HHMMSS` (UTC) from unix seconds — civil-date math, avoids pulling in chrono.
+fn utc_stamp(secs: u64) -> String {
+    let (days, rem) = (secs / 86_400, secs % 86_400);
+    let (h, m, s) = (rem / 3600, rem % 3600 / 60, rem % 60);
+    // Howard Hinnant's civil_from_days, shifted so the era starts on 0000-03-01.
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mth = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if mth <= 2 { y + 1 } else { y };
+    format!("{y:04}{mth:02}{d:02}-{h:02}{m:02}{s:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn utc_stamp_matches_known_dates() {
+        assert_eq!(super::utc_stamp(1_751_700_000), "20250705-072000");
+        assert_eq!(super::utc_stamp(951_847_200), "20000229-180000"); // leap day
+        assert_eq!(super::utc_stamp(0), "19700101-000000");
     }
 }
 
@@ -184,8 +253,6 @@ fn tracker_loop(app: AppHandle) {
         }
     }
 
-    // Fresh diagnostic log each run (helps debug "the overlay doesn't show" on other machines).
-    let _ = std::fs::remove_file(std::env::temp_dir().join("lanterngg-overlay.log"));
     dlog(&format!(
         "[overlay] tracker start — overlay webview present={}, self_hwnds={}",
         app.get_webview_window(OVERLAY_LABEL).is_some(),
@@ -306,6 +373,7 @@ fn tracker_loop(app: AppHandle) {
                     // composites over it (no-op after the first successful run). Takes effect on
                     // the game's next launch, so it's a one-time fix that sticks.
                     crate::fsopt::ensure_disabled();
+                    crate::fsopt::ensure_swap_upgrade_disabled();
                 }
             } else if !valid {
                 // No game window yet and our client handle is gone — (re)acquire the client window.
@@ -411,6 +479,10 @@ fn tracker_loop(app: AppHandle) {
             if !shown || !os_visible {
                 let _ = overlay.show();
                 let _ = overlay.set_always_on_top(true);
+                // Re-assert NOACTIVATE/TOOLWINDOW: WebView2/Tauri can clobber the ex-style bits we
+                // set at creation (seen in the wild: exstyle without them → a card click steals
+                // focus from the game and the overlay hides itself).
+                set_overlay_exstyle(&overlay);
                 if shown {
                     dlog("[overlay] re-shown (OS had hidden it)");
                 } else {
@@ -423,7 +495,15 @@ fn tracker_loop(app: AppHandle) {
         } else if shown {
             let _ = overlay.hide();
             shown = false;
-            dlog("[overlay] hidden (client not active)");
+            // Log WHO took the foreground — tells "user tabbed away" apart from "some window
+            // (ours? an overlay app's?) stole focus from the game".
+            let fg_desc = unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+                let mut cls = [0u16; 64];
+                let n = GetClassNameW(fgw, &mut cls).max(0) as usize;
+                format!("fg_class={:?} fg_pid={fg_pid}", String::from_utf16_lossy(&cls[..n]))
+            };
+            dlog(&format!("[overlay] hidden (client not active; {fg_desc})"));
         }
         last_fgw = fgw.0 as isize;
         // Let the auto-scan loop know the in-game overlay is up (only in game context).

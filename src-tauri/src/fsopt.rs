@@ -22,9 +22,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static APPLIED: AtomicBool = AtomicBool::new(false);
+static SWAP_APPLIED: AtomicBool = AtomicBool::new(false);
 
 const LAYERS_KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
 const FLAG: &str = "DISABLEDXMAXIMIZEDWINDOWEDMODE";
+const GPU_PREFS_KEY: &str = r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences";
 
 /// Full path of the running `League of Legends.exe` (the game, not the client), via sysinfo —
 /// the same source `overlay::pids_for` uses.
@@ -117,6 +119,55 @@ pub fn ensure_disabled() {
         }
         Some(o) => dlog(&format!(
             "[fsopt] reg add failed: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        )),
+        None => dlog("[fsopt] could not invoke reg.exe"),
+    }
+}
+
+/// Ensure Windows 11's "Optimizations for windowed games" is disabled for the running League
+/// executable. On 24H2+ this optimization upgrades even windowed/borderless games to the
+/// flip-model presentation path, which bypasses DWM composition exactly like classic fullscreen
+/// optimizations do — and `DISABLEDXMAXIMIZEDWINDOWEDMODE` does NOT cover it. Writing
+/// `SwapEffectUpgradeEnable=0` per-exe under UserGpuPreferences is the same registry value the
+/// supported Settings > Graphics "Don't use optimizations for windowed games" checkbox writes:
+/// HKCU, no admin, takes effect on the game's next launch. Merges with any tokens already there
+/// (GpuPreference=…, etc.). Idempotent, same call pattern as `ensure_disabled`.
+pub fn ensure_swap_upgrade_disabled() {
+    use crate::overlay::dlog;
+
+    if SWAP_APPLIED.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(exe) = league_exe_path() else {
+        return; // game not running yet — try again next time we find its window
+    };
+
+    let current = read_reg_value(GPU_PREFS_KEY, &exe).unwrap_or_default();
+    let mut tokens: Vec<&str> = current
+        .split(';')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.iter().any(|t| t.eq_ignore_ascii_case("SwapEffectUpgradeEnable=0")) {
+        SWAP_APPLIED.store(true, Ordering::Relaxed);
+        dlog(&format!("[fsopt] windowed-game optimizations already disabled for {exe}"));
+        return;
+    }
+    tokens.retain(|t| !t.to_ascii_lowercase().starts_with("swapeffectupgradeenable"));
+    tokens.push("SwapEffectUpgradeEnable=0");
+    let value = format!("{};", tokens.join(";"));
+
+    match run_reg(&["add", GPU_PREFS_KEY, "/v", &exe, "/t", "REG_SZ", "/d", &value, "/f"]) {
+        Some(o) if o.status.success() => {
+            SWAP_APPLIED.store(true, Ordering::Relaxed);
+            dlog(&format!(
+                "[fsopt] disabled windowed-game optimizations for {exe} (value {value:?}); \
+                 takes effect on the next game launch"
+            ));
+        }
+        Some(o) => dlog(&format!(
+            "[fsopt] reg add (UserGpuPreferences) failed: {}",
             String::from_utf8_lossy(&o.stderr).trim()
         )),
         None => dlog("[fsopt] could not invoke reg.exe"),
