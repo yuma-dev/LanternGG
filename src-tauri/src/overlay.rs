@@ -191,6 +191,8 @@ fn tracker_loop(app: AppHandle) {
         app.get_webview_window(OVERLAY_LABEL).is_some(),
         self_hwnds.len()
     ));
+    dlog_env();
+    let mut last_game_diag = Instant::now() - Duration::from_secs(60);
 
     loop {
         tick = tick.wrapping_add(1);
@@ -268,6 +270,16 @@ fn tracker_loop(app: AppHandle) {
                 shown,
                 debug_on()
             ));
+        }
+
+        // Deeper in-game diagnostics (every 10s): both windows' rects/styles/cloak state and
+        // their relative z-order. Tells a z-order fight (game window above the overlay) apart
+        // from a composition bypass (overlay above the game yet invisible on screen).
+        if context == "game" && last_game_diag.elapsed() > Duration::from_secs(10) {
+            if let Some(g) = client {
+                last_game_diag = Instant::now();
+                dlog_game_diag(&overlay, g);
+            }
         }
 
         // --- 1. Make sure we have a live window to position over ---
@@ -506,6 +518,122 @@ fn interact_tick(
         let _ = overlay.set_ignore_cursor_events(!inside);
         *ignoring = !inside;
     }
+}
+
+/// One-time environment dump: OS build, WebView2 runtime, and the graphics settings that decide
+/// whether a topmost transparent window composites over a game (MPO override, Windows 11
+/// "Optimizations for windowed games"). All of these vary per machine and are the usual suspects
+/// when the overlay shows on one PC and not another.
+#[cfg(windows)]
+fn dlog_env() {
+    let os = sysinfo::System::long_os_version().unwrap_or_else(|| "?".into());
+    let build = sysinfo::System::kernel_version().unwrap_or_else(|| "?".into());
+    let wv = tauri::webview_version().unwrap_or_else(|_| "?".into());
+    dlog(&format!("[env] os={os} build={build} webview2={wv}"));
+    for (what, key, val) in [
+        ("MPO override", r"HKLM\SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode"),
+        (
+            "windowed-game optimizations",
+            r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences",
+            "DirectXUserGlobalSettings",
+        ),
+    ] {
+        let data = crate::fsopt::read_reg_value(key, val).unwrap_or_else(|| "<unset>".into());
+        dlog(&format!("[env] {what}: {val} = {data}"));
+    }
+}
+
+/// In-game diagnostic: log the overlay and game windows' rects, ex-styles, visibility and DWM
+/// cloak state, plus which of the two is higher in the z-order (and what big visible windows sit
+/// above the higher one). "overlay ABOVE game but invisible on screen" = composition bypass
+/// (independent flip / MPO); "game ABOVE overlay" = z-order fight we can fix by raising harder.
+#[cfg(windows)]
+fn dlog_game_diag(overlay: &tauri::WebviewWindow, game: windows::Win32::Foundation::HWND) {
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+        IsWindowVisible, GWL_EXSTYLE, WS_EX_TOPMOST,
+    };
+
+    let Ok(oh) = overlay.hwnd() else { return };
+
+    unsafe fn describe(h: HWND) -> String {
+        let mut r = RECT::default();
+        let _ = GetWindowRect(h, &mut r);
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            h,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let mut cls = [0u16; 64];
+        let n = GetClassNameW(h, &mut cls).max(0) as usize;
+        format!(
+            "class={:?} rect=({},{} {}x{}) exstyle={ex:#x} topmost={} visible={} cloaked={cloaked}",
+            String::from_utf16_lossy(&cls[..n]),
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            ex & WS_EX_TOPMOST.0 as isize != 0,
+            IsWindowVisible(h).as_bool(),
+        )
+    }
+    unsafe {
+        dlog(&format!("[diag] overlay {}", describe(oh)));
+        dlog(&format!("[diag] game    {}", describe(game)));
+    }
+
+    // EnumWindows walks top-level windows in z-order (topmost band first): whichever of the two
+    // windows we meet first is the higher one; big visible windows met before that point sit
+    // above it.
+    struct Z {
+        overlay: isize,
+        game: isize,
+        verdict: &'static str,
+        above: Vec<String>,
+    }
+    unsafe extern "system" fn zcb(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+        let z = &mut *(lparam.0 as *mut Z);
+        let h = hwnd.0 as isize;
+        if h == z.overlay {
+            z.verdict = "overlay ABOVE game (z-order OK — if still invisible it's a composition bypass)";
+            return false.into();
+        }
+        if h == z.game {
+            z.verdict = "game ABOVE overlay (z-order problem)";
+            return false.into();
+        }
+        if IsWindowVisible(hwnd).as_bool() && z.above.len() < 12 {
+            let mut r = RECT::default();
+            if GetWindowRect(hwnd, &mut r).is_ok() && r.right - r.left > 200 && r.bottom - r.top > 200 {
+                let mut cls = [0u16; 64];
+                let n = GetClassNameW(hwnd, &mut cls).max(0) as usize;
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                z.above.push(format!("{}#{}", String::from_utf16_lossy(&cls[..n]), pid));
+            }
+        }
+        true.into()
+    }
+    let mut z = Z {
+        overlay: oh.0 as isize,
+        game: game.0 as isize,
+        verdict: "neither window seen",
+        above: Vec::new(),
+    };
+    unsafe {
+        // Returns Err when the callback stops the walk early — that's the normal "found it" path.
+        let _ = EnumWindows(Some(zcb), LPARAM(&mut z as *mut Z as isize));
+    }
+    dlog(&format!(
+        "[diag] z-order: {}; large visible windows above it: [{}]",
+        z.verdict,
+        z.above.join(", ")
+    ));
 }
 
 /// Work area (screen minus taskbar) of the monitor that `hwnd` is on.

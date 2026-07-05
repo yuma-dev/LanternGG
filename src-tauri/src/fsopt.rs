@@ -54,16 +54,24 @@ fn run_reg(args: &[&str]) -> Option<std::process::Output> {
 
 /// Existing compat-layer string for `exe` (the `REG_SZ` data), or None if no value is set yet.
 fn existing_layers(exe: &str) -> Option<String> {
-    let out = run_reg(&["query", LAYERS_KEY, "/v", exe])?;
+    read_reg_value(LAYERS_KEY, exe)
+}
+
+/// Read one registry value's data via `reg.exe query` (no console window). Returns the data
+/// string after the type token, or None if the key/value doesn't exist.
+pub(crate) fn read_reg_value(key: &str, value: &str) -> Option<String> {
+    let out = run_reg(&["query", key, "/v", value])?;
     if !out.status.success() {
         return None;
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    // Line shape: `    <exe path>    REG_SZ    ~ FLAGS`. The exe path and the data both contain
-    // spaces, but `REG_SZ` is a stable delimiter, so split on it.
+    // Line shape: `    <name>    REG_SZ    <data>`. Name and data can both contain spaces, but
+    // the type token is a stable delimiter, so split on it.
     for line in text.lines() {
-        if let Some(idx) = line.find("REG_SZ") {
-            return Some(line[idx + "REG_SZ".len()..].trim().to_string());
+        for ty in ["REG_EXPAND_SZ", "REG_DWORD", "REG_QWORD", "REG_SZ"] {
+            if let Some(idx) = line.find(ty) {
+                return Some(line[idx + ty.len()..].trim().to_string());
+            }
         }
     }
     None
