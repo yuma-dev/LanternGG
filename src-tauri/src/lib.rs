@@ -935,6 +935,12 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                 if cards.iter().all(|c| c["match"].is_null()) {
                     continue;
                 }
+                overlay::dlog(&format!(
+                    "[autoscan] emitted scan layout={} cards={} (matched={})",
+                    det.id,
+                    cards.len(),
+                    cards.iter().filter(|c| !c["match"].is_null()).count()
+                ));
                 let value = json!({ "present": true, "layout": det.id, "clientW": w, "clientH": h, "cards": cards });
                 let _ = app.emit("augment-scan", value);
                 last_sig = sig;
@@ -948,6 +954,7 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                         last_sig.clear();
                         miss = 0;
                         active = false;
+                        overlay::dlog("[autoscan] emitted clear (screen gone)");
                         let _ = app.emit("augment-scan", json!({ "present": false }));
                     }
                 } else {

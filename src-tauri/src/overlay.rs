@@ -176,6 +176,15 @@ pub fn overlay_page_log(msg: String) {
         if PAGE_HB_STALLED.swap(false, Ordering::Relaxed) {
             dlog("[page] heartbeat RESUMED");
         }
+        // The page beats every ~3s for its whole life so the stall detector always has a fresh
+        // baseline (rate-limiting on the page side made the last-beat time go stale by up to 30s
+        // and produced a false STALL on game entry). Write every beat while the game overlay is
+        // up — that's the evidence — but only 1-in-10 idle so idle logs stay small.
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        if !game_overlay_active() && n % 10 != 0 {
+            return;
+        }
     }
     dlog(&format!("[page] {msg}"));
 }
@@ -660,9 +669,16 @@ fn interact_tick(
     let tab = crate::hotkeys::tab_down();
     if tab != *last_tab {
         let _ = app.emit("overlay-interact", json!({ "active": tab }));
+        // Emit-side record (in game only — on the desktop Tab fires constantly). Pairs with the
+        // page's "tab held=" receipt line: emit without receipt = event path dead, no emit at
+        // all = the key poll/tracker never saw the press.
+        if context == "game" {
+            dlog(&format!("[hotkeys] tab held={tab} (emitted)"));
+        }
         *last_tab = tab;
     }
     if context == "game" && crate::hotkeys::take_scan_request() {
+        dlog("[hotkeys] F8 scan request (emitted)");
         let _ = app.emit("overlay-scan-request", json!({}));
     }
 

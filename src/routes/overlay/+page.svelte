@@ -398,11 +398,10 @@
       rafId = requestAnimationFrame(rafLoop);
     });
     const timerId = setInterval(() => timerCount++, 500);
-    let lastRaf = 0, lastTimer = 0, lastBeat = performance.now(), beatN = 0;
+    let lastRaf = 0, lastTimer = 0, lastBeat = performance.now();
     const beat = () => {
-      beatN++;
-      // Full cadence only while it matters (in game / debug); 1-in-10 idle so logs stay small.
-      if (context !== "game" && !debugMode && beatN % 10 !== 0) return;
+      // Every beat is SENT (Rust needs a fresh last-beat time for the stall detector; it
+      // rate-limits idle logging itself) — page-side skipping caused a false STALL on game entry.
       const now = performance.now();
       overlayPageLog(
         `hb raf=${rafCount - lastRaf} timer=${timerCount - lastTimer} dt=${Math.round(now - lastBeat)}ms vis=${document.visibilityState} ctx=${context}`,
