@@ -18,7 +18,7 @@
 #![cfg(windows)]
 
 use std::sync::atomic::{AtomicIsize, Ordering};
-use std::sync::Once;
+use std::sync::{Once, OnceLock};
 
 static HWND_VAL: AtomicIsize = AtomicIsize::new(0);
 static INIT: Once = Once::new();
@@ -28,16 +28,52 @@ fn hwnd() -> Option<windows::Win32::Foundation::HWND> {
     (v != 0).then(|| windows::Win32::Foundation::HWND(v as *mut core::ffi::c_void))
 }
 
-/// Show the breaker pixel at physical screen position (x, y) — call with a corner of the game
-/// window. Creates the window (once) on first use. No-op if creation failed.
+/// Raw breaker hwnd value (0 = not created). The tracker uses this to treat the breaker as one
+/// of our own windows in its foreground test — the breaker becoming the foreground window must
+/// never count as "the game lost focus" (seen in the wild on first show).
+pub fn hwnd_isize() -> isize {
+    HWND_VAL.load(Ordering::Relaxed)
+}
+
+/// Breaker size in physical px. Default 1x1; overridable via the LANTERNGG_FLIPBREAK env var
+/// ("N" or "WxH") so an affected machine can test bigger occluders — or make it big enough to
+/// SEE (e.g. 200) to verify a non-layered window reaches the screen at all — without a rebuild.
+fn size() -> (i32, i32) {
+    static SIZE: OnceLock<(i32, i32)> = OnceLock::new();
+    *SIZE.get_or_init(|| {
+        let Ok(v) = std::env::var("LANTERNGG_FLIPBREAK") else {
+            return (1, 1);
+        };
+        let v = v.trim();
+        let parsed = match v.split_once(['x', 'X']) {
+            Some((w, h)) => w.trim().parse().ok().zip(h.trim().parse().ok()),
+            None => v.parse().ok().map(|n: i32| (n, n)),
+        };
+        let (w, h) = parsed.unwrap_or((1, 1));
+        (w.clamp(1, 4096), h.clamp(1, 4096))
+    })
+}
+
+/// Show the breaker at physical screen position (x, y) — call with a corner of the game
+/// window (the breaker extends up-right from it). Creates the window (once) on first use.
+/// No-op if creation failed.
 pub fn show_at(x: i32, y: i32) {
     ensure_created();
     let Some(h) = hwnd() else { return };
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
     };
+    let (w, hgt) = size();
     unsafe {
-        let _ = SetWindowPos(h, Some(HWND_TOPMOST), x, y, 1, 1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        let _ = SetWindowPos(
+            h,
+            Some(HWND_TOPMOST),
+            x,
+            y - (hgt - 1),
+            w,
+            hgt,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
     }
 }
 
@@ -58,6 +94,9 @@ fn ensure_created() {
         HWND_VAL.store(v, Ordering::Relaxed);
         if v == 0 {
             crate::overlay::dlog("[flipbreak] window creation FAILED");
+        } else {
+            let (w, h) = size();
+            crate::overlay::dlog(&format!("[flipbreak] created ({w}x{h})"));
         }
     });
 }
@@ -78,7 +117,7 @@ fn pump_thread(tx: std::sync::mpsc::Sender<isize>) {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DispatchMessageW, GetMessageW, RegisterClassW,
         TranslateMessage, CS_HREDRAW, CS_VREDRAW, MSG, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        WS_EX_TOPMOST, WS_POPUP,
     };
 
     unsafe {
@@ -93,10 +132,12 @@ fn pump_thread(tx: std::sync::mpsc::Sender<isize>) {
             ..Default::default()
         };
         RegisterClassW(&wc);
-        // Deliberately NOT WS_EX_LAYERED — being a plain window is the entire point.
-        // WS_EX_TRANSPARENT keeps the single pixel from eating a click.
+        // Deliberately NOT WS_EX_LAYERED and NOT WS_EX_TRANSPARENT — being a plain window is the
+        // entire point: both of those are exactly the "overlay-ish" categories DWM's occlusion
+        // test exempts when deciding independent-flip eligibility. The cost is that the pixel
+        // eats a click; at 1x1 on the game's bottom-left corner that's negligible.
         let hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
             class,
             w!(""),
             WS_POPUP,

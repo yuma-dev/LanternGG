@@ -447,7 +447,11 @@ fn tracker_loop(app: AppHandle) {
         };
         let active = context_enabled
             && ((fg_pid != 0 && target_pids.contains(&fg_pid))
-                || self_hwnds.contains(&(fgw.0 as isize)));
+                || self_hwnds.contains(&(fgw.0 as isize))
+                // The flip-breaker pixel is ours too: it grabbing the foreground (seen on its
+                // first show) must not read as "the game lost focus" and hide the overlay.
+                // (Guard against 0 == 0 when the breaker doesn't exist and fgw is null.)
+                || (!fgw.0.is_null() && (fgw.0 as isize) == crate::flipbreak::hwnd_isize()));
 
         // Work area (screen minus taskbar) of the monitor the client sits on, so the page can
         // keep its modules on-screen.
