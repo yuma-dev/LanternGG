@@ -1219,10 +1219,16 @@ pub fn run() {
     // Set via the WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS env var, NOT
     // WebviewWindowBuilder::additional_browser_args — the builder option breaks WebView2 navigation
     // in this wry version (see docs/scraping-spec.md), which is what blanked the overlay in 0.8.1.
-    // The env var is read by the WebView2 runtime directly, sidestepping that path. We also pass
-    // msWebView2UseVisualHostingForRootView (wry's default, needed for transparency) so the flag
-    // set is intact whether WebView2 merges with or replaces wry's default arg. Must run before any
-    // webview is created, hence before the builder.
+    // The env var is read by the WebView2 runtime directly, sidestepping that path, and the
+    // runtime MERGES it with wry's own args (verified in the per-run log: one combined
+    // --disable-features list). Must run before any webview is created, hence before the builder.
+    //
+    // NOTE: msWebView2UseVisualHostingForRootView is NOT wry's default and NOT needed for
+    // transparency (wry only disables msWebOOUI/msPdfOOUI/msSmartScreenProtection; transparency
+    // comes from the controller background color) — an earlier comment here claimed otherwise.
+    // Disabling it opts the root view out of the runtime's visual-hosting mode; shipped since
+    // 0.9.5 with no regression on a working machine, so it stays for now to keep the affected
+    // machine's environment stable while the freeze diagnostics run.
     //
     // --disable-backgrounding-occluded-windows is the second lever on the same problem: even if a
     // window is detected as occluded, don't throttle/suspend its renderer. Belt-and-suspenders with
