@@ -50,13 +50,21 @@ pub fn game_overlay_active() -> bool {
 /// `%APPDATA%\gg.lantern.app\logs` (pruned to the newest [`LOG_KEEP`]) — so a session that
 /// exhibited the bug can still be collected after the app was restarted.
 pub(crate) fn dlog(msg: &str) {
-    println!("{msg}");
+    // UTC time-of-day prefix: freeze diagnosis is about GAPS between lines (heartbeats stopping,
+    // events never arriving), which an unstamped log can't show.
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (h, m, s) = (secs % 86_400 / 3600, secs % 3600 / 60, secs % 60);
+    let line = format!("[{h:02}:{m:02}:{s:02}] {msg}");
+    println!("{line}");
     use std::io::Write;
     static PATH: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
     let path = PATH.get_or_init(init_log_file);
     if let Some(path) = path {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(f, "{msg}");
+            let _ = writeln!(f, "{line}");
         }
     }
 }
@@ -143,6 +151,33 @@ pub fn overlay_set_hit_rects(rects: Vec<[f64; 4]>) {
     if let Ok(mut g) = hit_rects().lock() {
         *g = rects;
     }
+}
+
+/// Unix millis of the overlay page's last heartbeat (0 = none yet) + whether the current gap has
+/// already been flagged. The page heartbeats every few seconds; the tracker logs when they stop
+/// while the in-game overlay is up — that's the "overlay shows but is frozen" report, and the
+/// surrounding [page] lines tell us which layer died (page JS suspended vs events not delivered).
+static LAST_PAGE_HB_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PAGE_HB_STALLED: AtomicBool = AtomicBool::new(false);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Page-side diagnostics land in the same per-run log as the Rust side, interleaved by timestamp.
+/// Heartbeat messages ("hb ...") also feed the tracker's stall detector.
+#[tauri::command]
+pub fn overlay_page_log(msg: String) {
+    if msg.starts_with("hb") {
+        LAST_PAGE_HB_MS.store(now_ms(), Ordering::Relaxed);
+        if PAGE_HB_STALLED.swap(false, Ordering::Relaxed) {
+            dlog("[page] heartbeat RESUMED");
+        }
+    }
+    dlog(&format!("[page] {msg}"));
 }
 
 /// Create the overlay window (hidden until the tracker shows it over the client).
@@ -261,7 +296,9 @@ fn tracker_loop(app: AppHandle) {
         self_hwnds.len()
     ));
     dlog_env();
+    dlog_webview_args_later();
     let mut last_game_diag = Instant::now() - Duration::from_secs(60);
+    let mut last_hb_check = Instant::now();
 
     loop {
         tick = tick.wrapping_add(1);
@@ -272,6 +309,23 @@ fn tracker_loop(app: AppHandle) {
             Some(w) => w,
             None => continue,
         };
+
+        // Page-heartbeat stall detector: the page beats every ~3s while the in-game overlay is
+        // up. Rust staying alive while the beats stop is the frozen-overlay bug, caught in the
+        // log the moment it happens (RESUMED is logged from overlay_page_log).
+        if last_hb_check.elapsed() >= Duration::from_secs(2) {
+            last_hb_check = Instant::now();
+            let last = LAST_PAGE_HB_MS.load(Ordering::Relaxed);
+            if game_overlay_active() && last != 0 {
+                let age_ms = now_ms().saturating_sub(last);
+                if age_ms > 10_000 && !PAGE_HB_STALLED.swap(true, Ordering::Relaxed) {
+                    dlog(&format!(
+                        "[page] heartbeat STALLED — last beat {:.1}s ago (page JS frozen or invoke path dead; Rust alive)",
+                        age_ms as f64 / 1000.0
+                    ));
+                }
+            }
+        }
 
         // --- Debug full-screen mode: cover the whole primary monitor, always visible, no window
         // tracking. Lets an Arena VOD played fullscreen drive the augment UI + detection. ---
@@ -665,6 +719,50 @@ fn dlog_env() {
         let data = crate::fsopt::read_reg_value(key, val).unwrap_or_else(|| "<unset>".into());
         dlog(&format!("[env] {what}: {val} = {data}"));
     }
+}
+
+/// Log the command line our WebView2 BROWSER process actually got (delayed a few seconds — the
+/// browser process spawns with the first webview). We ship Chromium flags via
+/// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (CalculateNativeWinOcclusion off, no
+/// occluded-window backgrounding); whether the runtime merged or dropped them can vary by
+/// WebView2 version, so the freeze investigation must trust only what the process really has.
+#[cfg(windows)]
+fn dlog_webview_args_later() {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(8));
+        use std::os::windows::process::CommandExt;
+        let out = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object { $_.CommandLine }",
+            ])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .output();
+        let Ok(out) = out else {
+            dlog("[env] webview2 args: process query failed to launch");
+            return;
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        // Ours = command lines referencing our data dir; the browser process is the one
+        // without a --type= switch (renderer/gpu/utility children all carry one).
+        let mut found = false;
+        for line in text.lines() {
+            if !line.contains("gg.lantern.app") || line.contains("--type=") {
+                continue;
+            }
+            found = true;
+            dlog(&format!("[env] webview2 browser cmdline: {line}"));
+            dlog(&format!(
+                "[env] webview2 flags honored: occlusion-off={} no-backgrounding={}",
+                line.contains("CalculateNativeWinOcclusion"),
+                line.contains("disable-backgrounding-occluded-windows"),
+            ));
+        }
+        if !found {
+            dlog("[env] webview2 args: no browser process matched (query returned no gg.lantern.app line)");
+        }
+    });
 }
 
 /// In-game diagnostic: log the overlay and game windows' rects, ex-styles, visibility and DWM

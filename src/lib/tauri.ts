@@ -141,6 +141,11 @@ export function onAugmentScan(cb: (s: AugmentScan) => void): Promise<UnlistenFn>
 export const setOverlayHitRects = (rects: [number, number, number, number][]) =>
   invoke("overlay_set_hit_rects", { rects });
 
+// Freeze diagnostics: page-side heartbeats/events, appended to the per-run overlay log so the
+// Rust and page timelines interleave. Fire-and-forget — never let logging throw into UI code.
+export const overlayPageLog = (msg: string) =>
+  invoke("overlay_page_log", { msg }).catch(() => {});
+
 // Bring the main companion window forward.
 export const showMainWindow = () => invoke("show_main_window");
 

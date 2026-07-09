@@ -1257,6 +1257,7 @@ pub fn run() {
             get_overlay_layout,
             set_overlay_layout,
             overlay::overlay_set_hit_rects,
+            overlay::overlay_page_log,
             mh_status,
             mh_matches,
             mh_teammates,

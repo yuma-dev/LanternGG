@@ -14,6 +14,7 @@
     onAugmentScan,
     setOverlayHitRects,
     setOverlayDebug,
+    overlayPageLog,
     showMainWindow,
     getOverlayLayout,
     setOverlayLayout,
@@ -384,6 +385,45 @@
     reportHitRects();
   });
 
+  // ---- Freeze diagnostics (the "overlay frozen in game" report) ----
+  // Heartbeats + event receipts go to the per-run Rust log, so it shows which layer died:
+  // beats stop entirely = renderer suspended; beats continue with raf=0 = compositor/visibility
+  // throttled (vis flips to "hidden" = Chromium occlusion despite the disable flags); beats
+  // healthy but no "tab"/"scan" receipt lines = the Rust→page event path is broken.
+  let rafCount = 0;
+  let timerCount = 0;
+  function startDiagnostics(): () => void {
+    let rafId = requestAnimationFrame(function rafLoop() {
+      rafCount++;
+      rafId = requestAnimationFrame(rafLoop);
+    });
+    const timerId = setInterval(() => timerCount++, 500);
+    let lastRaf = 0, lastTimer = 0, lastBeat = performance.now(), beatN = 0;
+    const beat = () => {
+      beatN++;
+      // Full cadence only while it matters (in game / debug); 1-in-10 idle so logs stay small.
+      if (context !== "game" && !debugMode && beatN % 10 !== 0) return;
+      const now = performance.now();
+      overlayPageLog(
+        `hb raf=${rafCount - lastRaf} timer=${timerCount - lastTimer} dt=${Math.round(now - lastBeat)}ms vis=${document.visibilityState} ctx=${context}`,
+      );
+      lastRaf = rafCount;
+      lastTimer = timerCount;
+      lastBeat = now;
+    };
+    const hbId = setInterval(beat, 3000);
+    const lifeEvents = ["visibilitychange", "freeze", "resume", "pagehide", "pageshow"];
+    const onLife = (e: Event) => overlayPageLog(`event ${e.type} vis=${document.visibilityState}`);
+    for (const ev of lifeEvents) document.addEventListener(ev, onLife);
+    overlayPageLog(`page mounted vis=${document.visibilityState}`);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearInterval(timerId);
+      clearInterval(hbId);
+      for (const ev of lifeEvents) document.removeEventListener(ev, onLife);
+    };
+  }
+
   onMount(() => {
     ensureLol();
     app.previewHover = true; // the overlay previews hovered champs, before lock-in
@@ -410,12 +450,29 @@
       () => window.removeEventListener("pointermove", moveDrag),
       () => window.removeEventListener("pointerup", endDrag),
       () => window.removeEventListener("keydown", blockTab),
+      startDiagnostics(),
     ];
-    onOverlayTarget((t) => (geo = t)).then((u) => unsubs.push(u));
-    onOverlayInteract((a) => (tabHeld = a)).then((u) => unsubs.push(u));
-    onOverlayScanRequest(() => runScan()).then((u) => unsubs.push(u));
+    // Log context/present transitions only (overlay-target fires every tracker tick).
+    let lastGeoKey = "";
+    onOverlayTarget((t) => {
+      geo = t;
+      const k = `${t.present} ${t.context ?? "-"}`;
+      if (k !== lastGeoKey) {
+        lastGeoKey = k;
+        overlayPageLog(`target present=${t.present} ctx=${t.context ?? "-"}`);
+      }
+    }).then((u) => unsubs.push(u));
+    onOverlayInteract((a) => {
+      overlayPageLog(`tab held=${a}`);
+      tabHeld = a;
+    }).then((u) => unsubs.push(u));
+    onOverlayScanRequest(() => {
+      overlayPageLog("scan requested (F8)");
+      runScan();
+    }).then((u) => unsubs.push(u));
     // Automatic detection — backend pushes scans as augment screens come and go.
     onAugmentScan((s) => {
+      overlayPageLog(`scan received present=${s.present} cards=${s.cards?.length ?? 0}`);
       scan = s;
       if (s.present) scanErr = null;
     }).then((u) => unsubs.push(u));
