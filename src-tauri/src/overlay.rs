@@ -276,8 +276,16 @@ fn tracker_loop(app: AppHandle) {
         // --- Debug full-screen mode: cover the whole primary monitor, always visible, no window
         // tracking. Lets an Arena VOD played fullscreen drive the augment UI + detection. ---
         if debug_on() {
-            if breaker_at.take().is_some() {
-                crate::flipbreak::hide();
+            if let Some(r) = primary_monitor_rect() {
+                // Debug mode shows the VISIBLE flip-breaker square at the monitor's bottom-left:
+                // if the square shows over the game while the overlay doesn't, non-layered
+                // windows reach the screen and the bug is confined to layered-window handling.
+                let bpos = (r.left, r.bottom - 1);
+                if breaker_at != Some(bpos) {
+                    crate::flipbreak::show_debug_at(bpos.0, bpos.1);
+                    breaker_at = Some(bpos);
+                    dlog(&format!("[flipbreak] debug square shown at ({},{})", bpos.0, bpos.1));
+                }
             }
             if let Some(r) = primary_monitor_rect() {
                 let scale = overlay.scale_factor().unwrap_or(1.0);
@@ -316,6 +324,9 @@ fn tracker_loop(app: AppHandle) {
             let _ = overlay.hide();
             shown = false;
             last_geom = None;
+            if breaker_at.take().is_some() {
+                crate::flipbreak::hide();
+            }
         }
 
         // Keep the League PID set fresh so the by-process foreground test below stays correct

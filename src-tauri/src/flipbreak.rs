@@ -35,45 +35,49 @@ pub fn hwnd_isize() -> isize {
     HWND_VAL.load(Ordering::Relaxed)
 }
 
-/// Breaker size in physical px. Default 1x1; overridable via the LANTERNGG_FLIPBREAK env var
-/// ("N" or "WxH") so an affected machine can test bigger occluders — or make it big enough to
-/// SEE (e.g. 200) to verify a non-layered window reaches the screen at all — without a rebuild.
-fn size() -> (i32, i32) {
+/// Debug-mode breaker size in physical px: a square big enough to SEE, to verify a non-layered
+/// window reaches the screen over the game at all. Default 200x200; overridable via the
+/// LANTERNGG_FLIPBREAK env var ("N" or "WxH") without a rebuild. The normal in-game breaker is
+/// always 1x1 — this size is used only by debug full-screen mode.
+fn debug_size() -> (i32, i32) {
     static SIZE: OnceLock<(i32, i32)> = OnceLock::new();
     *SIZE.get_or_init(|| {
         let Ok(v) = std::env::var("LANTERNGG_FLIPBREAK") else {
-            return (1, 1);
+            return (200, 200);
         };
         let v = v.trim();
         let parsed = match v.split_once(['x', 'X']) {
             Some((w, h)) => w.trim().parse().ok().zip(h.trim().parse().ok()),
             None => v.parse().ok().map(|n: i32| (n, n)),
         };
-        let (w, h) = parsed.unwrap_or((1, 1));
+        let (w, h) = parsed.unwrap_or((200, 200));
         (w.clamp(1, 4096), h.clamp(1, 4096))
     })
 }
 
-/// Show the breaker at physical screen position (x, y) — call with a corner of the game
-/// window (the breaker extends up-right from it). Creates the window (once) on first use.
-/// No-op if creation failed.
+/// Show the normal (invisible) 1x1 breaker at physical screen position (x, y) — call with the
+/// game window's bottom-left corner. Creates the window (once) on first use. No-op if creation
+/// failed.
 pub fn show_at(x: i32, y: i32) {
+    place(x, y, 1, 1);
+}
+
+/// Debug-mode variant: a VISIBLE black square (see `debug_size`) extending up-right from (x, y).
+/// Lets an affected machine verify that a plain non-layered window reaches the screen over the
+/// game while the debug overlay is up.
+pub fn show_debug_at(x: i32, y: i32) {
+    let (w, h) = debug_size();
+    place(x, y - (h - 1), w, h);
+}
+
+fn place(x: i32, y: i32, w: i32, h: i32) {
     ensure_created();
-    let Some(h) = hwnd() else { return };
+    let Some(hwnd) = hwnd() else { return };
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
     };
-    let (w, hgt) = size();
     unsafe {
-        let _ = SetWindowPos(
-            h,
-            Some(HWND_TOPMOST),
-            x,
-            y - (hgt - 1),
-            w,
-            hgt,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        );
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
 
@@ -95,8 +99,8 @@ fn ensure_created() {
         if v == 0 {
             crate::overlay::dlog("[flipbreak] window creation FAILED");
         } else {
-            let (w, h) = size();
-            crate::overlay::dlog(&format!("[flipbreak] created ({w}x{h})"));
+            let (w, h) = debug_size();
+            crate::overlay::dlog(&format!("[flipbreak] created (debug size {w}x{h})"));
         }
     });
 }
