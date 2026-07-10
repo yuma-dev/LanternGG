@@ -29,6 +29,10 @@ pub struct Settings {
     pub overlay_in_game: bool,
     /// Automatically detect Arena augments on the selection screen (vs. F8 manual scan only).
     pub auto_scan_augments: bool,
+    /// Relaunch elevated (UAC prompt) on every start. Needed ONLY when League/Riot itself runs
+    /// as administrator — UIPI otherwise hides key-state and blocks capture while the elevated
+    /// game has focus, killing Tab-hold and the augment scanner. See elevation.rs.
+    pub run_as_admin: bool,
 }
 
 impl Default for Settings {
@@ -42,6 +46,7 @@ impl Default for Settings {
             overlay_on_client: true,
             overlay_in_game: true,
             auto_scan_augments: true,
+            run_as_admin: false,
         }
     }
 }

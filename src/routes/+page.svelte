@@ -11,6 +11,7 @@
   import ClientBar from "$lib/components/ClientBar.svelte";
   import Settings from "$lib/components/Settings.svelte";
   import UpdateBanner from "$lib/components/UpdateBanner.svelte";
+  import ElevationBanner from "$lib/components/ElevationBanner.svelte";
   import { updater } from "$lib/updater.svelte";
   import { setOverlayDebug, setOverlayChampion } from "$lib/tauri";
 
@@ -109,6 +110,7 @@
 {/if}
 
 <UpdateBanner />
+<ElevationBanner />
 
 <style>
   .app {

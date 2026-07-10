@@ -11,6 +11,7 @@ mod wgc;
 mod flipbreak;
 #[cfg(windows)]
 mod fsopt;
+mod elevation;
 mod lcu;
 mod liveclient;
 mod match_sync;
@@ -1271,6 +1272,8 @@ pub fn run() {
             set_overlay_layout,
             overlay::overlay_set_hit_rects,
             overlay::overlay_page_log,
+            elevation::get_elevation_status,
+            elevation::restart_elevated,
             mh_status,
             mh_matches,
             mh_teammates,
@@ -1282,6 +1285,10 @@ pub fn run() {
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
             settings::load(app.handle()); // hydrate the global before the loops below start reading it
+            // Honor the remembered "start as administrator" choice before anything else spins up
+            // (relaunches elevated + exits; a declined UAC falls through to a normal run).
+            #[cfg(windows)]
+            elevation::auto_elevate_on_startup(app.handle());
             settings::load_layout(app.handle()); // hydrate the overlay layout the overlay reads on mount
             // Open the local match-history store before spawning its sync task (which needs it).
             // A failure here (unwritable data dir) degrades to an in-memory store — the mh_*

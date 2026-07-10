@@ -1,6 +1,12 @@
 <script lang="ts">
   import { getVersion } from "@tauri-apps/api/app";
-  import { getSettings, setSettings, type Settings } from "../tauri";
+  import {
+    getElevationStatus,
+    getSettings,
+    restartElevated,
+    setSettings,
+    type Settings,
+  } from "../tauri";
   import { updater } from "../updater.svelte";
 
   let { onClose }: { onClose: () => void } = $props();
@@ -8,8 +14,14 @@
   let s = $state<Settings | null>(null);
   let saving = $state(false);
   let version = $state("");
+  let selfElevated = $state(false);
+  let elevating = $state(false);
+  let elevateErr = $state<string | null>(null);
   getVersion()
     .then((v) => (version = v))
+    .catch(() => {});
+  getElevationStatus()
+    .then((st) => (selfElevated = st.selfElevated))
     .catch(() => {});
 
   getSettings()
@@ -27,6 +39,31 @@
       console.error("[settings] save failed", e);
     } finally {
       saving = false;
+    }
+  }
+
+  // The admin toggle is special: turning it ON goes through restart_elevated (persists the
+  // setting, then relaunches with a UAC prompt — a declined prompt rolls it back Rust-side).
+  // Turning it OFF is a plain setting write; the next start is non-elevated.
+  async function toggleAdmin() {
+    if (!s) return;
+    elevateErr = null;
+    if (s.runAsAdmin) {
+      await set("runAsAdmin", false);
+      return;
+    }
+    if (selfElevated) {
+      // Already elevated (e.g. user started us via right-click → admin): just remember it.
+      await set("runAsAdmin", true);
+      return;
+    }
+    elevating = true;
+    try {
+      await restartElevated(); // on success the app restarts
+    } catch (e) {
+      elevateErr = String(e);
+    } finally {
+      elevating = false;
     }
   }
 </script>
@@ -98,6 +135,37 @@
           {@render toggle("overlayOnClient", "Overlay on the client", "Show the docked overlay over the lobby / champ select.")}
           {@render toggle("overlayInGame", "Overlay in-game", "Show augment chips and build modules during the match.")}
           {@render toggle("autoScanAugments", "Auto-detect augments", "Automatically scan the Arena augment screen (otherwise F8 only).")}
+        </section>
+
+        <section>
+          <div class="shead">
+            <div class="stitle">Administrator</div>
+            <div class="ssub">
+              Only needed if Riot Client / League itself runs as administrator — Windows then hides
+              Tab and the game screen from normal apps, so the in-game overlay can't react.
+            </div>
+          </div>
+          <button
+            class="row"
+            role="switch"
+            aria-checked={!!s.runAsAdmin}
+            disabled={elevating}
+            onclick={toggleAdmin}
+          >
+            <div class="rtext">
+              <div class="rlabel">
+                Start as administrator
+                {#if selfElevated}<span class="badge">elevated now</span>{/if}
+              </div>
+              <div class="rdesc">
+                {elevating
+                  ? "Waiting for the UAC prompt…"
+                  : "Relaunches with a UAC prompt and remembers it for every start. Prefer removing \"Run as administrator\" from Riot Client if you can."}
+              </div>
+              {#if elevateErr}<div class="rerr">{elevateErr}</div>{/if}
+            </div>
+            <span class="sw" class:on={!!s.runAsAdmin}><span class="knob"></span></span>
+          </button>
         </section>
 
         <section>
@@ -256,6 +324,26 @@
   }
   .row.danger .rlabel {
     color: #ffb4ad;
+  }
+  .row:disabled {
+    opacity: 0.65;
+  }
+  .badge {
+    margin-left: 6px;
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #ffd27a;
+    border: 1px solid rgba(255, 210, 122, 0.45);
+    border-radius: 999px;
+    padding: 1px 7px;
+    vertical-align: 1px;
+  }
+  .rerr {
+    font-size: 11px;
+    color: #e5616b;
+    margin-top: 3px;
   }
   .sw {
     flex: none;

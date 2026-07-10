@@ -44,7 +44,7 @@ fn league_exe_path() -> Option<String> {
 }
 
 /// Run `reg.exe` with no console window (we're a GUI process — a visible flash would be ugly).
-fn run_reg(args: &[&str]) -> Option<std::process::Output> {
+pub(crate) fn run_reg(args: &[&str]) -> Option<std::process::Output> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     std::process::Command::new("reg")

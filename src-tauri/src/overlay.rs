@@ -448,7 +448,7 @@ fn tracker_loop(app: AppHandle) {
                     context = "game";
                     target_pids = game_pids.clone();
                     dlog(&format!("[overlay] found GAME window {:?} (pids={:?})", h.0, game_pids));
-                    dlog_elevation(&game_pids);
+                    crate::elevation::check_pids(&app, "game", &game_pids);
                     // Force League off Independent Flip so this always-on-top overlay actually
                     // composites over it (no-op after the first successful run). Takes effect on
                     // the game's next launch, so it's a one-time fix that sticks.
@@ -464,6 +464,9 @@ fn tracker_loop(app: AppHandle) {
                     context = "client";
                     target_pids = client_pids.clone();
                     dlog(&format!("[overlay] found client window {:?} (pids={:?})", h.0, client_pids));
+                    // An elevated client means the game it launches will be elevated too — warn
+                    // the user about the UIPI trap BEFORE they're in a match.
+                    crate::elevation::check_pids(&app, "client", &client_pids);
                 }
             }
         }
@@ -736,6 +739,17 @@ fn dlog_env() {
         let data = crate::fsopt::read_reg_value(key, val).unwrap_or_else(|| "<unset>".into());
         dlog(&format!("[env] {what}: {val} = {data}"));
     }
+    // The UIPI trap, caught at startup: Riot/League set to "Run as administrator" while we're
+    // not elevated kills Tab-hold + CV in game (key-state and capture are hidden from us).
+    dlog(&format!("[env] lantern elevated: {}", crate::elevation::is_elevated()));
+    let flagged = crate::elevation::admin_flagged_riot_apps();
+    if flagged.is_empty() {
+        dlog("[env] no Riot/League exe flagged RUNASADMIN");
+    } else {
+        for f in &flagged {
+            dlog(&format!("[env] RUNASADMIN flagged: {f}"));
+        }
+    }
 }
 
 /// Log the command line our WebView2 BROWSER process actually got (delayed a few seconds — the
@@ -780,57 +794,6 @@ fn dlog_webview_args_later() {
             dlog("[env] webview2 args: no browser process matched (query returned no gg.lantern.app line)");
         }
     });
-}
-
-/// Log whether the game process runs ELEVATED vs us. This is the UIPI trap: while an elevated
-/// window has focus, Windows hides keyboard state from non-elevated processes — GetAsyncKeyState
-/// sees nothing and WH_KEYBOARD_LL gets nothing — and window capture of it fails too. That is
-/// exactly "overlay renders fine but Tab-hold and CV are dead", with everything else healthy.
-#[cfg(windows)]
-fn dlog_elevation(game_pids: &HashSet<u32>) {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
-    use windows::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-
-    unsafe fn elevated(proc: HANDLE) -> Option<bool> {
-        let mut tok = HANDLE::default();
-        unsafe { OpenProcessToken(proc, TOKEN_QUERY, &mut tok) }.ok()?;
-        let mut info = TOKEN_ELEVATION::default();
-        let mut n = 0u32;
-        let r = unsafe {
-            GetTokenInformation(
-                tok,
-                TokenElevation,
-                Some(&mut info as *mut TOKEN_ELEVATION as *mut core::ffi::c_void),
-                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-                &mut n,
-            )
-        };
-        let _ = unsafe { CloseHandle(tok) };
-        r.ok()?;
-        Some(info.TokenIsElevated != 0)
-    }
-
-    unsafe {
-        let me = elevated(GetCurrentProcess());
-        let game = game_pids.iter().find_map(|&pid| {
-            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-            let e = elevated(h);
-            let _ = CloseHandle(h);
-            e.map(|e| (pid, e))
-        });
-        match (me, game) {
-            (Some(m), Some((pid, g))) => {
-                dlog(&format!("[env] elevation: lantern={m} game={g} (game pid {pid})"));
-                if g && !m {
-                    dlog("[env] elevation MISMATCH — game is admin, we are not: Windows blocks our key-state reads and window capture while the game has focus (Tab-hold + CV dead). Fix: don't run League/Riot Client as administrator, or run LanternGG elevated.");
-                }
-            }
-            _ => dlog("[env] elevation: query failed"),
-        }
-    }
 }
 
 /// In-game diagnostic: log the overlay and game windows' rects, ex-styles, visibility and DWM

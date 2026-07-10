@@ -57,6 +57,8 @@ export interface Settings {
   overlayOnClient: boolean;
   overlayInGame: boolean;
   autoScanAugments: boolean;
+  // Relaunch elevated (UAC) on every start — the fix for League itself running as admin.
+  runAsAdmin: boolean;
 }
 export const getSettings = () => invoke<Settings>("get_settings");
 export const setSettings = (settings: Settings) => invoke("set_settings", { settings });
@@ -148,6 +150,19 @@ export const overlayPageLog = (msg: string) =>
 
 // Bring the main companion window forward.
 export const showMainWindow = () => invoke("show_main_window");
+
+// ----- Elevation (admin) mismatch: League runs as admin, we don't → Tab/CV dead in game -----
+export interface ElevationStatus {
+  selfElevated: boolean;
+  mismatch: boolean; // elevated client/game seen this run while we're not elevated
+  adminFlagged: string[]; // Riot/League exes with the "Run as administrator" compat flag
+}
+export const getElevationStatus = () => invoke<ElevationStatus>("get_elevation_status");
+// Persist runAsAdmin=true and relaunch through a UAC prompt (rejects if the user declines).
+export const restartElevated = () => invoke("restart_elevated");
+export function onElevationWarning(cb: (w: { what: string }) => void): Promise<UnlistenFn> {
+  return listen<{ what: string }>("elevation-warning", (e) => cb(e.payload));
+}
 
 // Toggle debug full-screen overlay mode (covers the whole monitor; scans capture the screen).
 export const setOverlayDebug = (enabled: boolean) => invoke("set_overlay_debug", { enabled });
