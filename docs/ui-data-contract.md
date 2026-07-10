@@ -1,8 +1,8 @@
-# LanternGG — UI Data & Asset Contract (for the design agent)
+# LanternGG - UI Data & Asset Contract (for the design agent)
 
 You are designing the UI for **LanternGG**, a native desktop League of Legends companion app
 (Windows, Tauri + Svelte). This document tells you **only what data the UI has to work with
-and what image assets are available**. It deliberately contains **no design direction** — the
+and what image assets are available**. It deliberately contains **no design direction** - the
 visual design is yours to propose. Everything below is real, accurate data the app actually
 produces. Real, working image URLs are included so you can mock with real icons.
 
@@ -10,8 +10,8 @@ produces. Real, working image URLs are included so you can mock with real icons.
 
 ## 1. What the app does (context, 1 paragraph)
 
-LanternGG scrapes League build data (runes, items, summoner spells, skill order, and — for
-Arena/Mayhem — augments) for any champion, game mode, role, and "build style". It also talks
+LanternGG scrapes League build data (runes, items, summoner spells, skill order, and - for
+Arena/Mayhem - augments) for any champion, game mode, role, and "build style". It also talks
 to the running League client: it shows live client state and, the moment the player locks a
 champion in champ select, it auto-applies the matching runes/items/spells. So the UI has two
 broad jobs: **(A) browse/preview builds**, and **(B) show live client + auto-apply status.**
@@ -22,21 +22,21 @@ broad jobs: **(A) browse/preview builds**, and **(B) show live client + auto-app
 
 A build is uniquely identified by **champion × mode × role × style**. The UI needs controls for:
 
-- **Champion** — ~170 champions, searchable/filterable. Each has a slug (`aurora`,
+- **Champion** - ~170 champions, searchable/filterable. Each has a slug (`aurora`,
   `master-yi`), a display name (`Aurora`, `Master Yi`), and a numeric id (`893`).
-- **Game mode** — one of:
-  - `sr` — Summoner's Rift (Ranked / Draft). **Has roles.**
-  - `aram` — ARAM. No roles.
-  - `arena` — Arena (2v2v2v2). No roles. **Has augments + prismatic items.**
-  - `urf` — URF. No roles.
-  - `mayhem` — Mayhem (ARAM variant). No roles. **Has augments.**
-- **Role / lane** — *only for `sr`*: `top`, `jungle`, `middle`, `bottom`, `support`. A champion
+- **Game mode** - one of:
+  - `sr` - Summoner's Rift (Ranked / Draft). **Has roles.**
+  - `aram` - ARAM. No roles.
+  - `arena` - Arena (2v2v2v2). No roles. **Has augments + prismatic items.**
+  - `urf` - URF. No roles.
+  - `mayhem` - Mayhem (ARAM variant). No roles. **Has augments.**
+- **Role / lane** - *only for `sr`*: `top`, `jungle`, `middle`, `bottom`, `support`. A champion
   has one or more playable roles; each role is a different build with its own stats.
-- **Build style** — a per-champion dropdown. Each style is a *completely different build*.
+- **Build style** - a per-champion dropdown. Each style is a *completely different build*.
   `recommended` is always the default. Other styles vary by champion, e.g. Aurora offers:
   `Recommended, AP, On-Hit, Crit, CDR, MPen, Mana, HP, MR, MS, AD, AR, SV, LS`. Provided as a
   list of `{ param, label }`.
-- **Patch** — e.g. `26.12` (display) / data dragon `16.13.1` (assets). Shown as a label.
+- **Patch** - e.g. `26.12` (display) / data dragon `16.13.1` (assets). Shown as a label.
 
 ---
 
@@ -73,7 +73,7 @@ interface Build {
 
   skillOrder: {
     priority: string;        // 'Q > E > W'   (max order)
-    perLevel: string[];      // length 18, each 'Q'|'W'|'E'|'R' — what to level at each level
+    perLevel: string[];      // length 18, each 'Q'|'W'|'E'|'R' - what to level at each level
   };
 
   // Item recommendations, grouped into labeled blocks (these exact titles, in this order):
@@ -110,11 +110,11 @@ interface Matchup { champion: ChampRef; winRate: number; games: number; }
 
 Notes:
 - **Skill order** is shown two ways by most sites: a compact priority string (`Q > E > W`) and a
-  per-level grid (levels 1–18, marking which ability is leveled each level).
+  per-level grid (levels 1-18, marking which ability is leveled each level).
 - **Item blocks** map 1:1 to how the app pushes them into the client's in-game shop, so keep the
   grouping. "Item Build Order" is the full purchase sequence (includes components); "Core Items"
   is the key completed items; "Slot Options" are situational alternatives.
-- **Runes**: the order matters and is fixed — keystone, then 3 primary, then 2 secondary, then 3
+- **Runes**: the order matters and is fixed - keystone, then 3 primary, then 2 secondary, then 3
   shards. Both `primaryStyle` and `subStyle` are tree icons (Domination, Sorcery, etc.).
 
 ---
@@ -165,7 +165,7 @@ are numeric.)
 
 ---
 
-## 6. Complete real sample build — Aurora, Summoner's Rift, Mid, Recommended
+## 6. Complete real sample build - Aurora, Summoner's Rift, Mid, Recommended
 
 Every `icon` below is a real, working URL. Use these to mock the build screen with real images.
 
@@ -272,13 +272,13 @@ Champion ability icons for the skill-order section (Aurora), real URLs:
 
 ---
 
-## 7. Arena/Mayhem augments — data shape + source
+## 7. Arena/Mayhem augments - data shape + source
 
 Arena and Mayhem replace part of the build with **augments**, shown as a tier list grouped by
 rarity. There is **no per-champion-card overlay**; the UI just presents the champion's augment
 tier list for the player to reference.
 
-**Real extracted dataset: [`data/augments.json`](../data/augments.json) — 237 augments**, every one
+**Real extracted dataset: [`data/augments.json`](../data/augments.json) - 237 augments**, every one
 with these fields (use this file to mock the augment UI with real data):
 ```json
 { "id": 48, "name": "Jeweled Gauntlet", "slug": "jeweledgauntlet",
@@ -289,7 +289,7 @@ with these fields (use this file to mock the augment UI with real data):
   "icon": "https://cdn.metasrc.com/static/augments/jeweledgauntlet/jeweledgauntlet_large.png",
   "desc": "Your Abilities can Critically Strike for 140 - 180% total damage. Gain 25% Crit Chance..." }
 ```
-Counts: 90 gold, 81 silver, 66 prismatic. (~20 have a null icon — slug edge cases, minor.)
+Counts: 90 gold, 81 silver, 66 prismatic. (~20 have a null icon - slug edge cases, minor.)
 Aurora's Arena prismatic items are in [`data/aurora-arena-prismatic.json`](../data/aurora-arena-prismatic.json).
 
 Augment data can also be cross-referenced from CommunityDragon:
@@ -327,5 +327,5 @@ spells may still be present.)
 - **Augments** (Arena/Mayhem): tier list grouped by rarity; prismatic items.
 - **Optional**: matchups (strong/even/weak), recommended bans, team synergies.
 - **Live client panel**: connection + phase + locked champion + auto-apply status (idle/scraping/applied/error, with what was applied to whom). Plus a manual "Apply" action.
-- A **settings** area (e.g. default style, auto-apply on/off, preferred role) — fields TBD.
+- A **settings** area (e.g. default style, auto-apply on/off, preferred role) - fields TBD.
 ```

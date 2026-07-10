@@ -3,7 +3,7 @@
 //! One connection opened at startup, guarded by a `Mutex` in a `OnceLock`. Queries are
 //! milliseconds, so short synchronous lock holds from async tasks are fine; the heavier
 //! backfill writes are wrapped in transactions. Everything the frontend needs is plain SQL
-//! over these tables — commands compute nothing the UI can (rates, averages).
+//! over these tables - commands compute nothing the UI can (rates, averages).
 //!
 //! Every read from LCU JSON is defensive (`.get()...unwrap_or_default()`): shapes vary by
 //! patch and a missing field must never panic.
@@ -334,7 +334,7 @@ pub fn upsert_match(owner: &str, m: &MatchRow) -> bool {
     }
 }
 
-/// game_ids for `owner` whose detail is not yet 'full', newest-first — the backfill/head-sync
+/// game_ids for `owner` whose detail is not yet 'full', newest-first - the backfill/head-sync
 /// upgrade list.
 pub fn non_full_games(owner: &str) -> Vec<i64> {
     let c = match db().lock() {
@@ -354,7 +354,7 @@ pub fn non_full_games(owner: &str) -> Vec<i64> {
     rows
 }
 
-/// True when we already hold a row for this game (any detail) — lets the head sync skip
+/// True when we already hold a row for this game (any detail) - lets the head sync skip
 /// re-inserting a 'list' stub over an existing record.
 pub fn has_game(owner: &str, game_id: i64) -> bool {
     db()
@@ -373,7 +373,7 @@ pub fn has_game(owner: &str, game_id: i64) -> bool {
         .is_some()
 }
 
-/// True when this game is already stored at detail 'full' — lets the post-game fast path skip
+/// True when this game is already stored at detail 'full' - lets the post-game fast path skip
 /// re-finalizing (and re-emitting) a game a previous trigger already completed.
 pub fn is_full(owner: &str, game_id: i64) -> bool {
     db()
@@ -749,7 +749,7 @@ pub fn augment_stats(owner: &str) -> Vec<MhAugmentStat> {
         Ok(c) => c,
         Err(_) => return Vec::new(),
     };
-    // Pull the self arena rows (augments JSON + placement), fold in Rust — augments is a JSON
+    // Pull the self arena rows (augments JSON + placement), fold in Rust - augments is a JSON
     // array, cheaper to expand here than with SQLite JSON functions across patches.
     let mut stmt = match c.prepare(
         "SELECT p.augments, p.placement, p.win

@@ -14,7 +14,7 @@
     mh.start();
   });
 
-  // Manual in-game champion pin — deliberately unconditional: detection (and even the phase/
+  // Manual in-game champion pin - deliberately unconditional: detection (and even the phase/
   // connection signals that would gate this) can fail, which is exactly when it's needed. Any
   // champion page can pin its champion as the one being played; the overlay follows it.
   const pinned = $derived(

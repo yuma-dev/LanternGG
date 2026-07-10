@@ -112,7 +112,7 @@
   const SORTS: { k: typeof sort; label: string }[] = [
     { k: "tier", label: "Tier" },
     { k: "pick", label: "Pick %" },
-    { k: "az", label: "A–Z" },
+    { k: "az", label: "A-Z" },
   ];
 </script>
 
@@ -181,7 +181,7 @@
   {#if present.length > 1 && best}
     <div class="bestline">
       <span class="star">★</span>
-      <span>Take <b>{best.name}</b> — {best.tier} tier · {best.pickRate.toFixed(2)}% pick — strongest of your {present.length}</span>
+      <span>Take <b>{best.name}</b> · {best.tier} tier · {best.pickRate.toFixed(2)}% pick · strongest of your {present.length}</span>
     </div>
   {/if}
 

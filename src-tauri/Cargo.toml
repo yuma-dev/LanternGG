@@ -30,31 +30,31 @@ sysinfo = "0.33"
 base64 = "0.22"
 tokio = { version = "1", features = ["time", "sync", "macros"] }
 # PNG decode (fixture parity test) + encode (debug capture dump). default-features off keeps it
-# lean — we only need PNG.
+# lean - we only need PNG.
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Local match-history store. `bundled` compiles SQLite in so there's no system dependency.
 rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 # Pinned to the versions Tauri 2.11 already resolves (see Cargo.lock) so the
-# ICoreWebView2* COM types are identical — mismatched `windows` copies cause
+# ICoreWebView2* COM types are identical - mismatched `windows` copies cause
 # "expected ICoreWebView2, found ICoreWebView2" errors.
 webview2-com = "0.38"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_UI_WindowsAndMessaging",
-    "Win32_System_LibraryLoader", # GetModuleHandleW — flip-breaker window class registration
+    "Win32_System_LibraryLoader", # GetModuleHandleW - flip-breaker window class registration
 
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_HiDpi",
     "Win32_Graphics_Gdi",
-    "Win32_Graphics_Dwm", # DWMWA_TRANSITIONS_FORCEDISABLED — kill the overlay's show/min/max animation
+    "Win32_Graphics_Dwm", # DWMWA_TRANSITIONS_FORCEDISABLED - kill the overlay's show/min/max animation
     "Win32_Storage_Xps", # PrintWindow (better game/borderless capture than BitBlt)
-    "Win32_Security", # OpenProcessToken/TokenElevation — detect elevated game (UIPI diagnosis)
+    "Win32_Security", # OpenProcessToken/TokenElevation - detect elevated game (UIPI diagnosis)
     "Win32_System_Threading", # OpenProcess for the game pid's token
-    "Win32_UI_Shell", # ShellExecuteW("runas") — one-click relaunch as administrator
-    # WinRT OCR (Windows.Media.Ocr) for the augment scanner — same engine as ocr.ps1.
+    "Win32_UI_Shell", # ShellExecuteW("runas") - one-click relaunch as administrator
+    # WinRT OCR (Windows.Media.Ocr) for the augment scanner - same engine as ocr.ps1.
     "Foundation",
     "Foundation_Collections",
     "Globalization",

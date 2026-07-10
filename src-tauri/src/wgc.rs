@@ -2,7 +2,7 @@
 //!
 //! Frames are composited on the GPU and stay GPU-resident; we pull one to the CPU only when the
 //! scanner asks (pull-throttled), so we don't copy every refresh. This replaces the GDI BitBlt
-//! for debug full-screen scans — it's also robust where BitBlt returns black (hardware-
+//! for debug full-screen scans - it's also robust where BitBlt returns black (hardware-
 //! accelerated / fullscreen games). The CV still runs on the CPU buffer in this phase; a later
 //! phase moves the column-profile reduction to a D3D11 compute shader.
 //!
@@ -39,8 +39,8 @@ fn shared() -> &'static Arc<Shared> {
 type HandlerError = Box<dyn std::error::Error + Send + Sync>;
 type Ctl = CaptureControl<Handler, HandlerError>;
 
-/// Live capture session (None when stopped). Tied to debug mode so we're not capturing — or
-/// holding GPU/D3D resources at process exit — when it isn't needed.
+/// Live capture session (None when stopped). Tied to debug mode so we're not capturing - or
+/// holding GPU/D3D resources at process exit - when it isn't needed.
 fn control() -> &'static Mutex<Option<Ctl>> {
     static C: OnceLock<Mutex<Option<Ctl>>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(None))
@@ -82,7 +82,7 @@ impl GraphicsCaptureApiHandler for Handler {
     }
 }
 
-/// Start primary-monitor capture (idempotent — no-op if already running). Free-threaded so it
+/// Start primary-monitor capture (idempotent - no-op if already running). Free-threaded so it
 /// doesn't block; the returned control lets us stop it cleanly when debug mode turns off.
 pub fn start() {
     let mut guard = match control().lock() {

@@ -89,7 +89,7 @@ fn effective_ingame_champion() -> Value {
     ingame_cell().lock().ok().and_then(|c| c.get("champion").cloned()).unwrap_or(Value::Null)
 }
 
-/// The override's slug as a JSON value (string or null) — surfaced on client-state so the UI can
+/// The override's slug as a JSON value (string or null) - surfaced on client-state so the UI can
 /// tell a pinned champion from a detected one.
 fn override_slug() -> Value {
     override_cell()
@@ -127,10 +127,10 @@ fn refresh_client_state_champion() {
 
 /// Client-state to push when the LCU is unreachable. The client may be closed *during a game*
 /// (single-monitor "close client during game"), so still surface the in-game champion detected via
-/// the Live Client API — that's what lets the overlay + standalone app work with the client closed.
+/// the Live Client API - that's what lets the overlay + standalone app work with the client closed.
 fn disconnected_state() -> Value {
     let ig = ingame_cell().lock().ok().map(|c| c.clone()).unwrap_or(Value::Null);
-    // The manual override counts as "in game" too — it exists precisely for the case where the
+    // The manual override counts as "in game" too - it exists precisely for the case where the
     // Live Client API is blocked, so detection alone can't be the gate.
     let champ = effective_ingame_champion();
     let qmode = ig.get("queueMode").cloned().unwrap_or(Value::Null);
@@ -279,7 +279,7 @@ fn build_item_blocks(b: &Value) -> Vec<(String, Vec<i64>)> {
 /// Write our build as an item set into the on-disk `Config` files the in-game shop actually reads,
 /// and (optionally) clear the sets other apps left behind.
 ///
-/// The in-game shop does NOT read the LCU account store — it reads item-set JSON files under the
+/// The in-game shop does NOT read the LCU account store - it reads item-set JSON files under the
 /// install's `Config` dir and shows, as the auto-selected set, the top one sorted by `priority`
 /// then `sortrank` among those matching the champion + map. Other apps (Blitz, OP.GG) win that
 /// slot by dropping `priority:true` files in `Config/Global/Recommended`. So we do the same: write
@@ -287,7 +287,7 @@ fn build_item_blocks(b: &Value) -> Vec<(String, Vec<i64>)> {
 ///
 /// `wipe_others` (the `clearOtherItemSets` setting, off by default) controls whether we also DELETE
 /// every other app's set. When off we only remove our own previous copies (never a duplicate of
-/// ours) and leave Blitz/OP.GG/your own sets alone — ours still wins focus via the higher sortrank.
+/// ours) and leave Blitz/OP.GG/your own sets alone - ours still wins focus via the higher sortrank.
 #[cfg(windows)]
 fn write_disk_item_set(
     install: &std::path::Path,
@@ -312,7 +312,7 @@ fn write_disk_item_set(
             }
         }
     };
-    // Delete only OUR sets in a directory — files whose JSON title looks like "Champ · Mode · Style"
+    // Delete only OUR sets in a directory - files whose JSON title looks like "Champ · Mode · Style"
     // (two " · " separators). Leaves every other app's set untouched.
     let clear_ours = |dir: &std::path::Path| {
         if let Ok(entries) = fs::read_dir(dir) {
@@ -338,7 +338,7 @@ fn write_disk_item_set(
     let champ_dir = config.join("Champions").join(internal_name).join("Recommended");
     clear_ours(&champ_dir);
 
-    // 2. Write ours into Global/Recommended — the exact location + shape Blitz/OP.GG use, proven to
+    // 2. Write ours into Global/Recommended - the exact location + shape Blitz/OP.GG use, proven to
     //    surface AND auto-select. `championKey` scopes it to this champion; `priority:true` + a
     //    `sortrank` above theirs wins the focused slot. When the user opted into the aggressive
     //    cleanup, also wipe every other app's set here and in the champion folder.
@@ -490,7 +490,7 @@ async fn push_build(conn: &lcu::Lcu, build: &Value, champ_id: i64, name: &str, m
         println!("[push] item blocks: {:?}", blocks.iter().map(|(t, ids)| format!("{t}({})", ids.len())).collect::<Vec<_>>());
         // Remove our own set from the LCU account store first (non-destructive: keeps the user's own
         // sets) so the client never re-syncs a stale copy of ours onto disk as a duplicate. Then
-        // write to the on-disk Config files the in-game shop reads — the only place `priority` (what
+        // write to the on-disk Config files the in-game shop reads - the only place `priority` (what
         // auto-selects ours) is honored.
         if let Ok(summ) = conn.current_summoner().await {
             if let Some(sid) = summ.get("summonerId").and_then(|v| v.as_i64()) {
@@ -509,7 +509,7 @@ async fn push_build(conn: &lcu::Lcu, build: &Value, champ_id: i64, name: &str, m
         }
     }
 
-    // Summoner spells (champ select only — fails gracefully otherwise).
+    // Summoner spells (champ select only - fails gracefully otherwise).
     if flags.spells {
         if let (Ok(rd), Some(spells)) = (riotdata::load().await, build.get("summonerSpells").and_then(|v| v.as_array())) {
             let keys: Vec<i64> = spells.iter()
@@ -536,8 +536,8 @@ fn mode_map_id(mode: &str) -> i64 {
 }
 
 /// Attach a {slug,name,id,icon} champion object to a fetched build. The build's own `champion`
-/// field is an UNRELIABLE slug — the homeserver sometimes embeds a hyphenated variant
-/// ("lee-sin", "wukong") that differs from the path/request slug — so resolve by the slug we
+/// field is an UNRELIABLE slug - the homeserver sometimes embeds a hyphenated variant
+/// ("lee-sin", "wukong") that differs from the path/request slug - so resolve by the slug we
 /// actually requested first, then fall back to the embedded field.
 fn enrich_build(mut b: Value, requested_slug: &str, rd: &RiotData) -> Value {
     let field_slug = b.get("champion").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -558,7 +558,7 @@ async fn orchestrate() {
     // autoApply persists across loop iterations so the UI keeps the "✓ applied" badge.
     let mut auto = json!({ "status": "idle", "lastChampion": null, "applied": null, "message": null });
     // Cache the LCU connection so we only run the (expensive) all-process scan in
-    // lcu::discover() when we have NO connection — not on every poll.
+    // lcu::discover() when we have NO connection - not on every poll.
     let mut cached: Option<lcu::Lcu> = None;
 
     loop {
@@ -577,7 +577,7 @@ async fn orchestrate() {
         let phase = match cached.as_ref().unwrap().gameflow_phase().await {
             Ok(p) => p,
             Err(_) => {
-                // Client likely closed / port rotated — drop the cached conn and rediscover.
+                // Client likely closed / port rotated - drop the cached conn and rediscover.
                 cached = None;
                 last_pushed = 0;
                 set_client_state(disconnected_state());
@@ -589,7 +589,7 @@ async fn orchestrate() {
             println!("[orch] phase={phase}");
             // The manual champion override is per-match: leaving InProgress ends it. (The
             // live-client loop clears it too, but that path never fires when the Live Client
-            // API is blocked — the exact case the override exists for.)
+            // API is blocked - the exact case the override exists for.)
             if last_phase == "InProgress" {
                 clear_champion_override();
             }
@@ -665,7 +665,7 @@ async fn orchestrate() {
         set_client_state(json!({ "connected": true, "phase": phase, "queueMode": queue_mode,
             "lockedChampion": locked_ref, "hoveredChampion": null, "autoApply": auto }));
 
-        println!("[orch] champ-select: {name} ({slug}) mode={mode} — fetching…");
+        println!("[orch] champ-select: {name} ({slug}) mode={mode} - fetching…");
         let started = Instant::now();
         match fetch_build(&slug, mode, "recommended").await {
             Some(build) => {
@@ -678,7 +678,7 @@ async fn orchestrate() {
             None => {
                 println!("[orch] no build for {slug} ({mode})");
                 auto = json!({ "status": "error", "lastChampion": locked_ref.clone(), "applied": null,
-                    "message": "Build unavailable — retry" });
+                    "message": "Build unavailable - retry" });
             }
         }
         set_client_state(json!({ "connected": true, "phase": phase, "queueMode": queue_mode,
@@ -720,7 +720,7 @@ async fn get_build(
     Ok(build)
 }
 
-/// Every champion as {slug,name,id,icon}, sorted by name — for the champion picker.
+/// Every champion as {slug,name,id,icon}, sorted by name - for the champion picker.
 #[tauri::command]
 async fn list_champions() -> Result<Vec<Value>, String> {
     Ok(riotdata::load().await?.champion_list())
@@ -822,7 +822,7 @@ fn scan_cards(
 /// chips. Returns `{ present: false }` when no selection screen is visible. Used for the manual
 /// F8 force-rescan; the automatic path is `auto_scan_loop`.
 ///
-/// ToS: identification + static (pre-game) tier/description only — never live win rates or
+/// ToS: identification + static (pre-game) tier/description only - never live win rates or
 /// "pick this" suggestions (see docs/ingame-overlay-plan.md).
 #[tauri::command]
 async fn scan_augments() -> Result<Value, String> {
@@ -869,14 +869,14 @@ fn auto_scan_loop(app: tauri::AppHandle) {
     let mut active = false; // true while an augment screen is up → poll fast for rerolls/close
     let mut miss = 0u32;
 
-    // Two cadences. Idle (no screen up — ~all of the match) polls lazily, so the always-on cost is
+    // Two cadences. Idle (no screen up - ~all of the match) polls lazily, so the always-on cost is
     // one cheap capture+detect a few times a second and no OCR. Once a screen appears we poll fast,
     // so a reroll (name-band fingerprint changes) re-OCRs within ~one ACTIVE_MS tick and the screen
     // closing clears the chips within MISS_LIMIT*ACTIVE_MS. OCR (the expensive step) still runs only
     // when the cheap signature changes, so fast polling doesn't mean constant OCR.
     const IDLE_MS: u64 = 350;
     const ACTIVE_MS: u64 = 90;
-    // Empty fast-ticks tolerated before clearing — ~2*90ms ≈ 180ms hide latency, while still
+    // Empty fast-ticks tolerated before clearing - ~2*90ms ≈ 180ms hide latency, while still
     // bridging a single fade frame so the chips don't flicker.
     const MISS_LIMIT: u32 = 2;
 
@@ -925,9 +925,9 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                 active = true;
                 miss = 0;
                 if sig == last_sig {
-                    continue; // same screen already shown — no OCR, no re-emit
+                    continue; // same screen already shown - no OCR, no re-emit
                 }
-                // Changed (new screen or reroll): expensive tier — OCR once, emit if names resolve.
+                // Changed (new screen or reroll): expensive tier - OCR once, emit if names resolve.
                 let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
                 let cards = scan_cards(&frame, &det, &dict, w, h);
                 // Only a frame where OCR matched a known augment/item name is a real selection
@@ -968,7 +968,7 @@ fn auto_scan_loop(app: tauri::AppHandle) {
 }
 
 /// Toggle debug full-screen overlay mode: the overlay covers the whole primary monitor (any app
-/// focused) and `scan_augments` captures the screen instead of the game window — for testing the
+/// focused) and `scan_augments` captures the screen instead of the game window - for testing the
 /// augment UI/detection against Arena VODs without a live game.
 #[tauri::command]
 fn set_overlay_debug(enabled: bool) {
@@ -997,7 +997,7 @@ fn emit_overlay_champion(slug: Option<String>) {
     }
 }
 
-/// Detect the played champion from the Live Client Data API (port 2999), independent of the LCU —
+/// Detect the played champion from the Live Client Data API (port 2999), independent of the LCU -
 /// so it works even when the League client is closed during the game (the LCU is then unavailable,
 /// which is why the LCU-gated path missed it). Emits `overlay-champion` and stashes the resolved
 /// champion + game mode in `ingame_cell` for the client-state snapshot. Clears on game end.
@@ -1036,7 +1036,7 @@ async fn ingame_champion_loop() {
                         if let Ok(mut c) = ingame_cell().lock() {
                             *c = json!({ "champion": null, "queueMode": null });
                         }
-                        // Game over — the per-match override ends with it.
+                        // Game over - the per-match override ends with it.
                         if let Ok(mut o) = override_cell().lock() {
                             *o = Value::Null;
                         }
@@ -1126,14 +1126,14 @@ fn get_overlay_layout() -> settings::OverlayLayout {
     settings::get_layout()
 }
 
-/// Persist the overlay layout to disk (synchronous — survives a crash/fast quit, unlike localStorage).
+/// Persist the overlay layout to disk (synchronous - survives a crash/fast quit, unlike localStorage).
 #[tauri::command]
 fn set_overlay_layout(app: tauri::AppHandle, layout: settings::OverlayLayout) {
     crate::settings::save_layout(&app, layout);
 }
 
 // ---------------------------------------------------------------------------
-// Match history & personal stats (see docs/match-history-spec.md §3 — the contract).
+// Match history & personal stats (see docs/match-history-spec.md §3 - the contract).
 // All shapes serialize camelCase via serde on the store structs; these commands are thin
 // wrappers over the SQLite store and always work with the LCU disconnected (serving from the
 // last-known `active_puuid`).
@@ -1220,12 +1220,12 @@ fn mh_force_sync() {
 pub fn run() {
     // Disable Chromium's native window occlusion detection for our WebView2 windows. When a
     // foreground borderless/fullscreen game shares the monitor, that heuristic marks the
-    // transparent always-on-top overlay as "occluded" and halts its renderer — the window stays
+    // transparent always-on-top overlay as "occluded" and halts its renderer - the window stays
     // topmost and `shown=true` but paints nothing (the "overlay is up but invisible in-game"
     // report on some NVIDIA/borderless machines, where MPO/fullscreen-opt toggles change nothing).
     //
     // Set via the WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS env var, NOT
-    // WebviewWindowBuilder::additional_browser_args — the builder option breaks WebView2 navigation
+    // WebviewWindowBuilder::additional_browser_args - the builder option breaks WebView2 navigation
     // in this wry version (see docs/scraping-spec.md), which is what blanked the overlay in 0.8.1.
     // The env var is read by the WebView2 runtime directly, sidestepping that path, and the
     // runtime MERGES it with wry's own args (verified in the per-run log: one combined
@@ -1233,7 +1233,7 @@ pub fn run() {
     //
     // NOTE: msWebView2UseVisualHostingForRootView is NOT wry's default and NOT needed for
     // transparency (wry only disables msWebOOUI/msPdfOOUI/msSmartScreenProtection; transparency
-    // comes from the controller background color) — an earlier comment here claimed otherwise.
+    // comes from the controller background color) - an earlier comment here claimed otherwise.
     // Disabling it opts the root view out of the runtime's visual-hosting mode; shipped since
     // 0.9.5 with no regression on a working machine, so it stays for now to keep the affected
     // machine's environment stable while the freeze diagnostics run.
@@ -1241,7 +1241,7 @@ pub fn run() {
     // --disable-backgrounding-occluded-windows is the second lever on the same problem: even if a
     // window is detected as occluded, don't throttle/suspend its renderer. Belt-and-suspenders with
     // CalculateNativeWinOcclusion (the cost is the overlay/main webviews not throttling while hidden,
-    // a small idle-CPU hit) — added so a single release has the best shot at fixing the affected
+    // a small idle-CPU hit) - added so a single release has the best shot at fixing the affected
     // machine, since the test loop (cut release → user gets in-game) is slow.
     #[cfg(windows)]
     std::env::set_var(
@@ -1291,7 +1291,7 @@ pub fn run() {
             elevation::auto_elevate_on_startup(app.handle());
             settings::load_layout(app.handle()); // hydrate the overlay layout the overlay reads on mount
             // Open the local match-history store before spawning its sync task (which needs it).
-            // A failure here (unwritable data dir) degrades to an in-memory store — the mh_*
+            // A failure here (unwritable data dir) degrades to an in-memory store - the mh_*
             // commands are registered unconditionally, so `db()` must always be initialized.
             if let Err(e) = store::init(app.handle()) {
                 eprintln!("[mh] store init failed ({e}); using in-memory store");

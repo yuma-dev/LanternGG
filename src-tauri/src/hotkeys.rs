@@ -1,7 +1,7 @@
 //! Observe-only global keyboard watch for the in-game overlay.
 //!
 //! A low-level keyboard hook (`WH_KEYBOARD_LL`) on a dedicated message-pump thread. It NEVER
-//! consumes a key — it always calls the next hook — so the game still gets Tab (scoreboard) and
+//! consumes a key - it always calls the next hook - so the game still gets Tab (scoreboard) and
 //! everything else. It only mirrors two bits of state the overlay polls:
 //!   - TAB held  → modules become click-through-interactive ("hold Tab to click")
 //!   - scan key (F8) pressed → request a one-shot augment scan
@@ -17,13 +17,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 // VK codes (avoid pulling the KeyboardAndMouse feature for two constants).
 const VK_TAB: u32 = 0x09;
-const VK_SCAN: u32 = 0x77; // F8 — one-shot augment scan
+const VK_SCAN: u32 = 0x77; // F8 - one-shot augment scan
 
 static SCAN_REQ: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Is Tab currently physically held? Polls the real-time key state rather than tracking
-/// key-down/up edges — a low-level hook can miss the key-up when a click changes focus, which
+/// key-down/up edges - a low-level hook can miss the key-up when a click changes focus, which
 /// would leave an edge-tracked flag stuck "held" (the overlay then never hides).
 pub fn tab_down() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;

@@ -79,7 +79,7 @@
     <img class="logo" src="/lantern.png" alt="LanternGG" />
     <div class="ht">
       <div class="title">Lantern<span class="dot">.gg</span></div>
-      <div class="tag">Pick a champion to see runes, items, spells & skill order — for any mode.</div>
+      <div class="tag">Pick a champion to see runes, items, spells & skill order - for any mode.</div>
     </div>
   </div>
 

@@ -12,7 +12,7 @@ vite.config.ts.timestamp-*
 # scratch / derived Data Dragon dump (app fetches championFull.json at runtime)
 /cf.json
 
-# Updater signing keys — NEVER commit the private key. Back it up securely; losing it
+# Updater signing keys - NEVER commit the private key. Back it up securely; losing it
 # means you can't sign updates the installed app will accept. The public key lives in
 # tauri.conf.json (plugins.updater.pubkey).
 /.tauri

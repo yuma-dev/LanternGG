@@ -112,7 +112,7 @@ impl Lcu {
     }
 
     /// A page of the match list for `puuid`. Response shape: `{ games: { games: [...] } }`,
-    /// where each game carries ONLY the local player's participant — the per-game detail
+    /// where each game carries ONLY the local player's participant - the per-game detail
     /// endpoint is needed for the full scoreboard. `beg`/`end` are inclusive indices
     /// (newest-first): 0..99, 100..199, … Deep offsets may be rejected by the service; the
     /// caller treats an error/empty page as the cap.
@@ -218,7 +218,7 @@ impl Lcu {
         perk_ids: &[i64],
     ) -> Result<Value, String> {
         // Delete ALL of our previous pages (titled "Champ · Mode · Style"), not just the
-        // same title — otherwise each champion adds a page and we hit "Max pages reached".
+        // same title - otherwise each champion adds a page and we hit "Max pages reached".
         // This keeps exactly one dedicated LanternGG page, renamed per champion.
         if let Ok(pages) = self.get("/lol-perks/v1/pages").await {
             if let Some(arr) = pages.as_array() {
@@ -248,7 +248,7 @@ impl Lcu {
     ///
     /// We drive item sets through the on-disk `Config` files instead (see
     /// `lib::write_disk_item_set`): the in-game shop reads those and honors `priority`/`sortrank`,
-    /// which THIS endpoint silently strips — so it can never make a set auto-select or outrank a
+    /// which THIS endpoint silently strips - so it can never make a set auto-select or outrank a
     /// `priority:true` set another app dropped on disk. Pruning our account copy here stops the
     /// client re-syncing a stale account set back onto disk as a duplicate of the file we write.
     pub async fn clear_item_sets(&self, summoner_id: i64) -> Result<(), String> {
@@ -264,7 +264,7 @@ impl Lcu {
             })
             .collect();
         if kept.len() == all.len() {
-            return Ok(()); // nothing of ours to prune — skip the write
+            return Ok(()); // nothing of ours to prune - skip the write
         }
         let body = json!({
             "accountId": existing.get("accountId").cloned().unwrap_or(json!(0)),
@@ -275,7 +275,7 @@ impl Lcu {
     }
 }
 
-/// The League install directory — parent of the lockfile, e.g. `D:\Riot Games\League of Legends`.
+/// The League install directory - parent of the lockfile, e.g. `D:\Riot Games\League of Legends`.
 /// None when the client isn't running. The in-game item-set files live under `<dir>\Config`.
 pub fn install_dir() -> Option<PathBuf> {
     lockfile_path()?.parent().map(|d| d.to_path_buf())

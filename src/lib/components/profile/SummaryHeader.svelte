@@ -76,21 +76,21 @@
           ? "var(--text)"
           : last20 >= 50
             ? "var(--pwin)"
-            : "var(--ploss)"}>{last20 == null ? "–" : last20 + "%"}</span
+            : "var(--ploss)"}>{last20 == null ? "-" : last20 + "%"}</span
       >
     </div>
     <div class="stat">
       <span class="lb">Win Rate</span>
-      <span class="vl tabnum">{overall == null ? "–" : overall + "%"}</span>
+      <span class="vl tabnum">{overall == null ? "-" : overall + "%"}</span>
       <span class="sub tabnum">{fmtNum(summary?.games ?? 0)} games</span>
     </div>
     <div class="stat">
       <span class="lb">KDA</span>
-      <span class="vl tabnum">{kda ?? "–"}</span>
+      <span class="vl tabnum">{kda ?? "-"}</span>
     </div>
     <div class="stat">
       <span class="lb">Arena Avg</span>
-      <span class="vl tabnum">{arenaAvg ?? "–"}</span>
+      <span class="vl tabnum">{arenaAvg ?? "-"}</span>
     </div>
   </div>
 

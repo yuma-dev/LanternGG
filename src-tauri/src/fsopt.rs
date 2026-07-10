@@ -3,12 +3,12 @@
 //!
 //! The problem: when Windows grants the (borderless) game "Independent Flip" / fullscreen
 //! optimizations, the GPU scans the game's back buffer straight to the display, bypassing DWM
-//! compositing. A separate top-most transparent window — our overlay — then has nothing to ride
+//! compositing. A separate top-most transparent window - our overlay - then has nothing to ride
 //! on top of and is invisible. Whether this kicks in is GPU/driver/setting dependent, which is
 //! exactly why the overlay shows on one "borderless" machine and not another.
 //!
 //! Every reliable in-game overlay (Discord, Steam, Blitz) sidesteps this by injecting and drawing
-//! inside the game's own swapchain — but injecting into a Vanguard-protected process is a ban
+//! inside the game's own swapchain - but injecting into a Vanguard-protected process is a ban
 //! risk we won't take. The no-injection, no-admin, no-user-action fix is to set the per-user
 //! app-compat layer `DISABLEDXMAXIMIZEDWINDOWEDMODE` for League's executable. That disables
 //! fullscreen optimizations for that exe, forcing the legacy composited windowed path, so DWM
@@ -28,7 +28,7 @@ const LAYERS_KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\App
 const FLAG: &str = "DISABLEDXMAXIMIZEDWINDOWEDMODE";
 const GPU_PREFS_KEY: &str = r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences";
 
-/// Full path of the running `League of Legends.exe` (the game, not the client), via sysinfo —
+/// Full path of the running `League of Legends.exe` (the game, not the client), via sysinfo -
 /// the same source `overlay::pids_for` uses.
 fn league_exe_path() -> Option<String> {
     let mut sys = sysinfo::System::new();
@@ -43,7 +43,7 @@ fn league_exe_path() -> Option<String> {
     None
 }
 
-/// Run `reg.exe` with no console window (we're a GUI process — a visible flash would be ugly).
+/// Run `reg.exe` with no console window (we're a GUI process - a visible flash would be ugly).
 pub(crate) fn run_reg(args: &[&str]) -> Option<std::process::Output> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -80,7 +80,7 @@ pub(crate) fn read_reg_value(key: &str, value: &str) -> Option<String> {
 }
 
 /// Ensure fullscreen optimizations are disabled for the running League executable. Idempotent and
-/// cheap to call repeatedly — it does real work at most once per session (guarded by `APPLIED`),
+/// cheap to call repeatedly - it does real work at most once per session (guarded by `APPLIED`),
 /// and only once it can resolve the exe path (so calling it before the game launches is a no-op
 /// that retries later).
 pub fn ensure_disabled() {
@@ -90,7 +90,7 @@ pub fn ensure_disabled() {
         return;
     }
     let Some(exe) = league_exe_path() else {
-        return; // game not running yet — try again next time we find its window
+        return; // game not running yet - try again next time we find its window
     };
 
     let current = existing_layers(&exe).unwrap_or_default();
@@ -98,7 +98,7 @@ pub fn ensure_disabled() {
         .split_whitespace()
         .any(|t| t.eq_ignore_ascii_case(FLAG))
     {
-        // Already disabled — by us on a previous run, or by the user. Nothing to do.
+        // Already disabled - by us on a previous run, or by the user. Nothing to do.
         APPLIED.store(true, Ordering::Relaxed);
         dlog(&format!("[fsopt] fullscreen-opt already disabled for {exe}"));
         return;
@@ -128,7 +128,7 @@ pub fn ensure_disabled() {
 /// Ensure Windows 11's "Optimizations for windowed games" is disabled for the running League
 /// executable. On 24H2+ this optimization upgrades even windowed/borderless games to the
 /// flip-model presentation path, which bypasses DWM composition exactly like classic fullscreen
-/// optimizations do — and `DISABLEDXMAXIMIZEDWINDOWEDMODE` does NOT cover it. Writing
+/// optimizations do - and `DISABLEDXMAXIMIZEDWINDOWEDMODE` does NOT cover it. Writing
 /// `SwapEffectUpgradeEnable=0` per-exe under UserGpuPreferences is the same registry value the
 /// supported Settings > Graphics "Don't use optimizations for windowed games" checkbox writes:
 /// HKCU, no admin, takes effect on the game's next launch. Merges with any tokens already there
@@ -140,7 +140,7 @@ pub fn ensure_swap_upgrade_disabled() {
         return;
     }
     let Some(exe) = league_exe_path() else {
-        return; // game not running yet — try again next time we find its window
+        return; // game not running yet - try again next time we find its window
     };
 
     let current = read_reg_value(GPU_PREFS_KEY, &exe).unwrap_or_default();

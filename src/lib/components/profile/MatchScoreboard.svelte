@@ -70,7 +70,7 @@
       <div class="grp">
         <div class="ghead">
           <span class="gname" style:color={accent}
-            >{placementLabel(g.placement).toUpperCase()} · {SUBTEAM_NAME[g.st] ?? "—"}</span
+            >{placementLabel(g.placement).toUpperCase()} · {SUBTEAM_NAME[g.st] ?? "-"}</span
           >
           <span class="gkda tabnum">{g.k} / {g.d} / {g.a}</span>
         </div>

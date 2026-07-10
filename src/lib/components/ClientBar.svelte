@@ -4,7 +4,7 @@
   const c = $derived(app.client);
   const applyStatus = $derived(app.applyStatus);
   const outOfSync = $derived(app.outOfSync);
-  // Present whenever you're viewing a build while connected — so Re-apply is always at hand.
+  // Present whenever you're viewing a build while connected - so Re-apply is always at hand.
   const show = $derived(c.connected && !!app.build);
 
   // The build you're looking at (that's what Re-apply pushes).

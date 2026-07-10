@@ -1,4 +1,4 @@
-# LanternGG data server — how the scan works
+# LanternGG data server - how the scan works
 
 This box pre-scrapes **metasrc** once per patch and serves the result as static JSON so the
 desktop app fetches builds in milliseconds (and never touches metasrc itself). Lives in
@@ -13,20 +13,20 @@ works:
 
 - **Headless Chromium → blocked.** Cloudflare hard-challenges headless browsers regardless of IP
   (even this clean residential IP). `rebrowser-playwright`, stealth, real-Chrome `channel`,
-  removing `--enable-automation`/`--no-sandbox` — none of it passes headless.
+  removing `--enable-automation`/`--no-sandbox` - none of it passes headless.
 - **Playwright *launching* a browser → blocked.** Any browser Playwright launches gets the
   `navigator.webdriver` flag + the "controlled by automated software" tells, and Cloudflare
   loops the challenge forever (solving it never sticks).
 - **✅ What works: a NORMAL headed Chrome that we launch ourselves, then *attach* to over CDP.**
   Launched as a plain browser (no automation flags), Cloudflare treats it like a real visitor
-  and clears automatically. Playwright then `connectOverCDP()` and just *drives* it — attaching
+  and clears automatically. Playwright then `connectOverCDP()` and just *drives* it - attaching
   doesn't set the automation tells, so it stays "human". On a headless server, the display comes
   from **Xvfb** (a virtual framebuffer).
 
 `run.sh` implements exactly that: Xvfb → launch real Chrome with `--remote-debugging-port` →
 `CDP=http://127.0.0.1:9222 node scrape.js`.
 
-> Asset CDN (`cdn.metasrc.com`) is **also** Cloudflare-protected — a plain `fetch`/`curl` 403s.
+> Asset CDN (`cdn.metasrc.com`) is **also** Cloudflare-protected - a plain `fetch`/`curl` 403s.
 > Augment icons are downloaded through the browser context (`ctx.request.get`), which carries the
 > Chrome's `cf_clearance` cookie.
 
@@ -42,7 +42,7 @@ notify-discord.sh   NOTIFY_CMD hook -> DMs Discord via the Arsonist bot token
 lib/extract.js      in-page extractors (run via page.evaluate): build pages + augment tier list
 lib/metasrc.js      champion roster (from Data Dragon) + metasrc URL builder
 diag.js             one-off: dump a build page's structure (debugging)
-data/               OUTPUT (git-ignored) — see "Data layout"
+data/               OUTPUT (git-ignored) - see "Data layout"
 .profile/           Playwright persistent profile (mostly unused now; CDP path uses Chrome's own)
 ```
 
@@ -57,26 +57,26 @@ data/               OUTPUT (git-ignored) — see "Data layout"
    notifies `needs_solve` and waits up to 15 min for a human to solve it via VNC.
 3. **Patch check**: compares the existing `data/manifest.json` patch to the current Data Dragon
    version. **Same patch → resume** (skip files that already exist). **New patch → re-scrape all**
-   (builds change per patch, not daily — so a same-patch re-run is a near-no-op).
+   (builds change per patch, not daily - so a same-patch re-run is a near-no-op).
 4. **Augments** (`scrapeAugments`): scrape the Arena augment tier list → `data/augments.json`
    (names, tiers, pick%, rarity, descriptions) and **mirror every augment icon** to
    `data/assets/augments/<slug>.png`, rewriting each `icon` field to that backend path. Skipped if
    `augments.json` already exists (unless `FORCE`/`AUGMENTS_ONLY`). Augment icons live ONLY on
-   metasrc's CDN — mirroring them is what lets the client drop metasrc entirely.
+   metasrc's CDN - mirroring them is what lets the client drop metasrc entirely.
 5. **Builds**: for every champion × mode:
    - Load the **recommended** page → `data/builds/<mode>/<champ>/recommended.json`. Its DOM lists
      the available **styles** (`?build=ap`, `crit`, …).
    - For each style: load `?build=<style>`:
      - has item data → write `<style>.json`
      - **"No Data Available"** → skip *fast* (metasrc lists ~13 style variants per champ but most
-       are empty for a given champ/patch — only ~3 SR / many Arena+ARAM actually have data)
+       are empty for a given champ/patch - only ~3 SR / many Arena+ARAM actually have data)
      - genuine failure → counted, logged, moved on
    - `manifest.json` records only the styles that actually have data, and is **checkpointed after
      every champion** (so a crash loses at most one champ).
 6. **Notify `done`** with the tally, then `process.exit(0)` (the CDP connection would otherwise
    keep Node alive forever).
 
-**Resilience:** each champion-mode is wrapped in try/catch — one flaky page (e.g. a mid-evaluate
+**Resilience:** each champion-mode is wrapped in try/catch - one flaky page (e.g. a mid-evaluate
 navigation) is logged and skipped, never aborting the run. Existing data is never wiped, so a
 crashed/partial/interrupted run leaves last-good data and the next run resumes.
 
@@ -103,9 +103,9 @@ kill $(ps -ef | grep '[s]crape.js' | awk '{print $2}')
 node serve.js     # or run under systemd/pm2; or point Caddy/nginx at ./data
 ```
 
-Scale: ~173 champs × 4 modes ≈ **~6,000 page loads**, **~9–10 h** at `PACE_MS=2000`. It's a
+Scale: ~173 champs × 4 modes ≈ **~6,000 page loads**, **~9-10 h** at `PACE_MS=2000`. It's a
 **per-patch** job (every ~2 weeks), so that's an overnight run; nightly cron is a no-op until the
-patch bumps. Lower `PACE_MS` (e.g. 800) ≈ ~half the time — the attach handles the rate fine,
+patch bumps. Lower `PACE_MS` (e.g. 800) ≈ ~half the time - the attach handles the rate fine,
 pacing is only politeness to metasrc.
 
 ---
@@ -137,13 +137,13 @@ pacing is only politeness to metasrc.
 ```
 data/
   manifest.json                       # { patch, generatedAt, champions: { slug: {name,key,icon, modes:{mode:{styles:[...]}} } } }
-  builds/<mode>/<champ>/<style>.json  # one build per champ/mode/style (ids/slugs/stats — see below)
+  builds/<mode>/<champ>/<style>.json  # one build per champ/mode/style (ids/slugs/stats - see below)
   augments.json                       # [ {id,name,slug,rarity,tier,pickRate,games,icon:"/assets/augments/..",desc} ]
   assets/augments/<slug>.png          # mirrored augment icons (metasrc-only assets)
   status.json                         # last notify state (machine-readable)
 ```
 
-A build JSON holds **ids / slugs / internal-names + stats** — NOT display strings or asset URLs:
+A build JSON holds **ids / slugs / internal-names + stats** - NOT display strings or asset URLs:
 `itemBlocks` = item ids, `runes` = perk ids, `summonerSpells` = internal names, champ/matchups =
 slugs, plus `tier/winRate/games/skillPriority/availableStyles`. The client resolves
 item/rune/spell/champ names+icons from **Riot Data Dragon** (not metasrc). The only metasrc-origin
@@ -157,9 +157,9 @@ migrated to Data Dragon.
 `notify-discord.sh` is the `NOTIFY_CMD`. It reads the **Arsonist bot token** live from
 `~/Arsonist/config.py` (never hardcoded), opens a DM channel with `LANTERN_DISCORD_ID`, and sends
 a message. States: `running` (🔥 scan started, with scope), `done` (✅ tally + duration),
-`needs_solve` (⚠️ Cloudflare stuck — includes the VNC command), `stalled` / `error` (⛔/❌).
+`needs_solve` (⚠️ Cloudflare stuck - includes the VNC command), `stalled` / `error` (⛔/❌).
 
-> Gotcha: Discord's edge 403s the default `python-urllib` User-Agent — the script sets a real one.
+> Gotcha: Discord's edge 403s the default `python-urllib` User-Agent - the script sets a real one.
 
 ---
 

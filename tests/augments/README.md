@@ -1,7 +1,7 @@
 # Augment / Prismatic-Item CV+OCR test suite
 
 Validates detecting **which augments / prismatic items** are on offer in Arena,
-from screen pixels alone — so the in-game overlay can be built and tuned without
+from screen pixels alone - so the in-game overlay can be built and tuned without
 playing 30-minute live matches. Fixtures are real frames pulled from a recorded
 clip (1920×1080, 60fps).
 
@@ -14,7 +14,7 @@ names:   17/17    (every augment + item matched; action card -> none)
 ```
 
 100% on real *compressed* video with **no upscaling or thresholding**. The OCR
-engine is Windows' native `Windows.Media.Ocr` — the same engine the production
+engine is Windows' native `Windows.Media.Ocr` - the same engine the production
 app calls via the Rust `windows` crate, so harness ↔ production parity is real.
 
 ## Run
@@ -36,21 +36,21 @@ node visualize.cjs [inputVideo] [outputMp4] [--fresh]
 Scans the clip at 2 Hz (a realistic overlay cadence), runs the real
 detect→crop→OCR→match pipeline on frames where a selection screen is present
 (gameplay frames are skipped), and burns boxes + matched labels into an mp4.
-Boxes are color-coded — gold/silver/prismatic augments, teal for items — and
+Boxes are color-coded - gold/silver/prismatic augments, teal for items - and
 held across brief detection dropouts (e.g. a hover tooltip occluding the names),
 mimicking real overlay latency. Detections cache to `.viz-cache.json`; omit
 `--fresh` to re-render (geometry/label tweaks only) without rescanning.
 
 ## Pipeline
 
-1. **Detect screen + rarity** (`lib/vision.cjs`) — scan the bright card frame
+1. **Detect screen + rarity** (`lib/vision.cjs`) - scan the bright card frame
    bars. Card present ⇒ a continuous bright vertical bar. Rarity from the average
    frame color: `R−B > 20` → gold, `R−B < −10` → prismatic, near-grey/desaturated
    → silver. Picks 3-card vs 2-card layout by which has more framed slots.
-2. **Crop name regions** (`lib/geometry.cjs`) — fixed positions as *fractions* of
+2. **Crop name regions** (`lib/geometry.cjs`) - fixed positions as *fractions* of
    the frame, so they scale to any resolution.
-3. **OCR** (`lib/ocr.cjs` → `ocr.ps1`) — WinRT `Windows.Media.Ocr` per crop.
-4. **Match** (`lib/match.cjs`) — longest dictionary name that appears as a
+3. **OCR** (`lib/ocr.cjs` → `ocr.ps1`) - WinRT `Windows.Media.Ocr` per crop.
+4. **Match** (`lib/match.cjs`) - longest dictionary name that appears as a
    substring of the OCR text (bounded fuzzy fallback). A prismatic-bordered card
    searches **augments ∪ prismatic items**; gold/silver search augments only.
 
@@ -58,7 +58,7 @@ mimicking real overlay latency. Detections cache to `.viz-cache.json`; omit
 
 - The augment **name** is the white bold line; the colored prefix
   (`Wealthy:`, `Leveled Up:`) and category tag (`Damage`, `General`) are **not**
-  part of the name and OCR them garbled — substring-of-name matching ignores that.
+  part of the name and OCR them garbled - substring-of-name matching ignores that.
 - A prismatic border can be a prismatic **augment** *or* a prismatic **item**
   (the item picker reuses the prismatic frame). The matcher must search both;
   the name disambiguates.
@@ -81,7 +81,7 @@ frame sample y:    0.130 .. 0.648 of H, at the card's left/right edge cols
 
 **Ported to Rust (2026-06-26).** This pipeline now lives in
 `src-tauri/src/augment_cv.rs` (geometry + rarity + matcher) and `augment_ocr.rs`
-(`Windows.Media.Ocr` over a `SoftwareBitmap` from a BGRA8 buffer — no temp files,
+(`Windows.Media.Ocr` over a `SoftwareBitmap` from a BGRA8 buffer - no temp files,
 no Tesseract). A parity test scores the Rust port against these same fixtures:
 
 ```

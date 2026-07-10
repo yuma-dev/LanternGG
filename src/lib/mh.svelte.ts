@@ -70,7 +70,7 @@ class MhState {
 
   /** Resolve an augment id to catalog info; unknown/0 → neutral placeholder. */
   augment(id: number): AugmentInfo {
-    return this.augmentCatalog[id] ?? { id, name: id ? `Augment ${id}` : "—", icon: "", rarity: 0 };
+    return this.augmentCatalog[id] ?? { id, name: id ? `Augment ${id}` : "-", icon: "", rarity: 0 };
   }
 
   /** Boot: load the catalog + first slice, and subscribe to backend updates. Idempotent. */
@@ -135,7 +135,7 @@ class MhState {
     try {
       this.status = await mhStatus();
     } catch {
-      // Backend not ready / disconnected — present a graceful "disconnected" shell.
+      // Backend not ready / disconnected - present a graceful "disconnected" shell.
       this.status = {
         connected: false,
         account: null,

@@ -4,12 +4,12 @@
 //! Riot Client on the affected machine was set to "Run as administrator", so the whole League
 //! tree ran elevated. UIPI then makes Windows hide keyboard state (GetAsyncKeyState AND
 //! WH_KEYBOARD_LL) from our non-elevated process while the elevated game has focus, and blocks
-//! capturing its window — everything else (rendering, events, tracking) keeps working, which is
+//! capturing its window - everything else (rendering, events, tracking) keeps working, which is
 //! why it looked like a webview freeze.
 //!
 //! So: detect the mismatch two ways (the RUNASADMIN compat flag on Riot/League executables, and
 //! the live elevation of the client/game processes we track), surface a warning with the two
-//! fixes, and make "run LanternGG as administrator" a one-click, remembered choice — the
+//! fixes, and make "run LanternGG as administrator" a one-click, remembered choice - the
 //! `run_as_admin` setting relaunches the app through a UAC prompt on every start until the user
 //! toggles it back off in Settings.
 
@@ -127,7 +127,7 @@ pub fn check_pids(app: &AppHandle, what: &str, pids: &std::collections::HashSet<
     if other && !me {
         MISMATCH.store(true, Ordering::Relaxed);
         dlog(&format!(
-            "[env] elevation MISMATCH — {what} is admin, we are not: Windows blocks our key-state \
+            "[env] elevation MISMATCH - {what} is admin, we are not: Windows blocks our key-state \
              reads and window capture while it has focus (Tab-hold + CV dead). Fix: remove 'Run as \
              administrator' from Riot/League, or run LanternGG as administrator."
         ));
@@ -163,7 +163,7 @@ fn relaunch_elevated(app: &AppHandle) -> Result<(), String> {
     };
     // ShellExecute contract: values > 32 mean success.
     if h.0 as isize > 32 {
-        crate::overlay::dlog("[env] relaunching elevated — exiting this instance");
+        crate::overlay::dlog("[env] relaunching elevated - exiting this instance");
         app.exit(0);
         Ok(())
     } else {
@@ -196,14 +196,14 @@ pub fn restart_elevated(app: AppHandle) -> Result<(), String> {
 }
 
 /// Startup hook: if the user chose "start as administrator" and we aren't, relaunch elevated
-/// (UAC prompt every start — that's the remembered choice). Declining the prompt falls through
+/// (UAC prompt every start - that's the remembered choice). Declining the prompt falls through
 /// to a normal non-elevated run instead of locking the user out of the app.
 #[cfg(windows)]
 pub fn auto_elevate_on_startup(app: &AppHandle) {
     if crate::settings::get().run_as_admin && !is_elevated() {
         if let Err(e) = relaunch_elevated(app) {
             crate::overlay::dlog(&format!(
-                "[env] start-as-admin is on but elevation failed ({e}) — continuing non-elevated"
+                "[env] start-as-admin is on but elevation failed ({e}) - continuing non-elevated"
             ));
         }
     }

@@ -71,7 +71,7 @@
     if (style === gameStyle || !gameSlug) return;
     loadGameChampion(gameSlug, style);
   }
-  // Keep the in-game build synced to the LIVE detected champion from the client-state stream — not
+  // Keep the in-game build synced to the LIVE detected champion from the client-state stream - not
   // only the one-shot overlay-champion event + mount seed. The overlay can subscribe AFTER that
   // event fired (app or overlay webview started mid-game), which left it stuck on "build modules
   // appear once your champion is detected" all game even though the standalone app already had the
@@ -93,7 +93,7 @@
     return generic ?? null;
   }
   // ---- Prismatic item quality (champion-specific) ----
-  // Arena prismatic items carry no win-rate field — the only signal in the data is their order in
+  // Arena prismatic items carry no win-rate field - the only signal in the data is their order in
   // this champion's "Prismatic Items" block (best first), with a "Best Prismatic Items" cut. We
   // bucket that rank into S/A/B/C so the in-game chips show "how good", not just "what". (A literal
   // win-rate % would need the homeserver to add a per-item field; the build contract is ids only.)
@@ -116,7 +116,7 @@
   });
   const itemRank = (id: number | null | undefined) =>
     id != null ? (prismaticTiers.get(id) ?? null) : null;
-  // Champion-aware tier for any card — augment tier if it's an augment, else the prismatic rank tier.
+  // Champion-aware tier for any card - augment tier if it's an augment, else the prismatic rank tier.
   const cardTier = (m: any): string | null => augTier(m?.slug, m?.tier) ?? (itemRank(m?.id)?.tier ?? null);
 
   // The detected card with the best pick = lowest tier; for items, finer rank breaks ties.
@@ -146,7 +146,7 @@
   // slug -> display name (championAugments only carry slugs; the dictionary has the names).
   let augName = $state<Map<string, string>>(new Map());
   // Persist pinned modules + positions through the Rust store (synchronous disk write) so the layout
-  // survives a crash or fast quit — WebView localStorage flushed lazily and dropped recent writes.
+  // survives a crash or fast quit - WebView localStorage flushed lazily and dropped recent writes.
   function persistLayout() {
     setOverlayLayout({ modulePos, modulesOn: [...enabledMods] }).catch(() => {});
   }
@@ -259,7 +259,7 @@
   const scanScale = $derived(
     scan?.clientW && geo.clientW ? geo.clientW / scan.clientW : 1,
   );
-  // Anchor the chip ABOVE the card (centered on it), so it never covers the card — covering it
+  // Anchor the chip ABOVE the card (centered on it), so it never covers the card - covering it
   // would feed the capture loop and make detection flicker. translateY(-100%) puts it above the
   // card's top edge regardless of the chip's own height.
   function chipStyle(r: { x: number; y: number; w: number; h: number }): string {
@@ -294,7 +294,7 @@
 
   // ---- Build-derived bits ----
   const b = $derived(app.build);
-  // Locked champ, else the hovered (pick-intent) champ, else the loaded build — NOT
+  // Locked champ, else the hovered (pick-intent) champ, else the loaded build - NOT
   // autoApply.lastChampion, so the rail clears on dodge.
   const champ = $derived(app.client.lockedChampion ?? app.client.hoveredChampion ?? b?.champion ?? null);
   // True while we're previewing a hovered champ the player hasn't locked yet (nothing applied).
@@ -317,7 +317,7 @@
   const TIER_RANK: Record<string, number> = { "S+": 0, S: 1, A: 2, B: 3, C: 4, D: 5 };
   const isArena = $derived(b?.mode === "arena");
   // Arena offers augments by rarity (silver→gold→prismatic across the rounds), so group the
-  // champion's best by rarity rather than one flat list — that's the choice you actually face.
+  // champion's best by rarity rather than one flat list - that's the choice you actually face.
   const RARITY_ORDER = ["prismatic", "gold", "silver"] as const;
   const augmentTiers = $derived.by(() => {
     const g: Record<string, { id: number; slug: string; tier: string | null; rarity: string }[]> = {
@@ -328,7 +328,7 @@
       g[k].sort((x, y) => (TIER_RANK[x.tier ?? "D"] ?? 9) - (TIER_RANK[y.tier ?? "D"] ?? 9));
     return g;
   });
-  // Arena is 2v2v2v2 — best duo partners directly influence who you (and your duo) pick.
+  // Arena is 2v2v2v2 - best duo partners directly influence who you (and your duo) pick.
   const duoSynergies = $derived(
     [...(b?.teamSynergies ?? [])]
       .filter((s) => s.winRate != null)
@@ -341,7 +341,7 @@
   });
   const styleLabel = $derived(b?.availableStyles.find((s) => s.param === app.style)?.label ?? "Recommended");
   // In Arena the LCU never surfaces our item set in the shop, so applying only moves runes &
-  // spells — say so instead of implying the items imported.
+  // spells - say so instead of implying the items imported.
   const applyText = $derived.by(() => {
     if (app.applyStatus.busy) return "Applying…";
     if (app.outOfSync) return isArena ? "Re-apply runes & spells" : `Re-apply · ${styleLabel}`;
@@ -368,7 +368,7 @@
       if (context === "game") {
         // In-game: augment chips are never interactive (they sit above the cards and must let
         // clicks reach the game). Only the Tab-hold panel + HUD become clickable, and only while
-        // Tab is held — pinned modules stay visible but click-through until then.
+        // Tab is held - pinned modules stay visible but click-through until then.
         if (tabHeld && gameEl) gameEl.querySelectorAll(".hit").forEach(push);
       } else {
         push(logoEl);
@@ -401,7 +401,7 @@
     let lastRaf = 0, lastTimer = 0, lastBeat = performance.now();
     const beat = () => {
       // Every beat is SENT (Rust needs a fresh last-beat time for the stall detector; it
-      // rate-limits idle logging itself) — page-side skipping caused a false STALL on game entry.
+      // rate-limits idle logging itself) - page-side skipping caused a false STALL on game entry.
       const now = performance.now();
       overlayPageLog(
         `hb raf=${rafCount - lastRaf} timer=${timerCount - lastTimer} dt=${Math.round(now - lastBeat)}ms vis=${document.visibilityState} ctx=${context}`,
@@ -469,7 +469,7 @@
       overlayPageLog("scan requested (F8)");
       runScan();
     }).then((u) => unsubs.push(u));
-    // Automatic detection — backend pushes scans as augment screens come and go.
+    // Automatic detection - backend pushes scans as augment screens come and go.
     onAugmentScan((s) => {
       overlayPageLog(`scan received present=${s.present} cards=${s.cards?.length ?? 0}`);
       scan = s;
@@ -478,7 +478,7 @@
     // The champion being played → fetch its Arena build for the Tab-hold view + augment ranking.
     onOverlayChampion(loadGameChampion).then((u) => unsubs.push(u));
     // Seed from the client-state snapshot too, in case the one-shot overlay-champion event fired
-    // before this webview subscribed (e.g. the app was started mid-game) — otherwise the in-game
+    // before this webview subscribed (e.g. the app was started mid-game) - otherwise the in-game
     // build/augment ranking would stay empty until the next game.
     getClientState()
       .then((s) => {
@@ -496,10 +496,10 @@
     <!-- ============ In-game overlay ============ -->
     <div class="game" bind:this={gameEl}>
       <!-- Occluder: one near-invisible opaque pixel. Belt-and-suspenders alongside the app-side
-           fullscreen-opt disable — having any non-transparent content on top of the game gives DWM
+           fullscreen-opt disable - having any non-transparent content on top of the game gives DWM
            a reason to keep compositing, discouraging Independent Flip from hiding the overlay. -->
       <div class="occluder" aria-hidden="true"></div>
-      <!-- Augment chips above each detected card (info only — never block the card) -->
+      <!-- Augment chips above each detected card (info only - never block the card) -->
       {#if scan?.present && scan.cards}
         {#each scan.cards.filter((c) => c.match) as c (c.slot)}
           {@const m = c.match}
@@ -516,7 +516,7 @@
             <div class="chip-head">
               {#if m?.slug}<img class="chip-icon" src={augIcon(m.slug)} alt={m.name} />{/if}
               <div class="chip-name">
-                <b>{m?.name ?? "—"}</b>
+                <b>{m?.name ?? "-"}</b>
                 <span class="chip-meta">
                   <i class="rar" style="color:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}">{c.rarity}</i>
                   {#if t}<i class="tier" style="color:{tierColor(t)}">{t}</i>{/if}
@@ -528,7 +528,7 @@
         {/each}
       {/if}
 
-      <!-- Build modules — toggled on via the bottom chips, shown only while Tab is held (so a
+      <!-- Build modules - toggled on via the bottom chips, shown only while Tab is held (so a
            hidden/off module renders nothing and costs nothing). Drag by the header. -->
       {#if tabHeld}
         {#each buildModules as mod (mod.id)}
@@ -597,7 +597,7 @@
           {/if}
         {/each}
 
-        <!-- Build-style switcher — above the module toggles, only while Tab is held -->
+        <!-- Build-style switcher - above the module toggles, only while Tab is held -->
         {#if gameBuild && gameBuild.availableStyles.length > 1}
           <div class="g-styles hit">
             <span class="g-styles-lbl">Style</span>
@@ -608,7 +608,7 @@
           </div>
         {/if}
 
-        <!-- Module toggle chips — bottom-center, only while Tab is held; all off by default -->
+        <!-- Module toggle chips - bottom-center, only while Tab is held; all off by default -->
         <div class="g-toggles hit">
           {#if buildModules.length}
             {#each buildModules as mod (mod.id)}
@@ -656,7 +656,7 @@
   <!-- Right rail of ambient modules: only when there's a champion to show -->
   {#if showModules && champ}
     <div class="rail" bind:this={railEl} style="left:{railLeft}px; top:{railTop}px">
-      <!-- Build module — identity shows instantly, details fill in when the build loads -->
+      <!-- Build module - identity shows instantly, details fill in when the build loads -->
       <div class="card">
         <div class="m-head">
           {#if champ?.icon}<img class="portrait" src={champ.icon} alt={champ.name} />{/if}
@@ -666,7 +666,7 @@
               {#if b?.tier}<i class="tier" style="color:{tierColor(b.tier)}">{b.tier}</i>{/if}
               {#if b?.winRate}<span>{b.winRate}% WR</span>{/if}
               {#if b?.pickRate}<span class="dim">· {b.pickRate}% PR</span>{/if}
-              {#if !b}<span class="dim">{app.loading ? "Loading build…" : app.error ? "No build data yet" : "—"}</span>{/if}
+              {#if !b}<span class="dim">{app.loading ? "Loading build…" : app.error ? "No build data yet" : "-"}</span>{/if}
             </span>
           </div>
           {#if b}<button class="expand" onclick={() => (panelOpen = !panelOpen)} title="Build details">⤢</button>{/if}
@@ -716,7 +716,7 @@
           <button class="apply" class:glow={(app.outOfSync || isPreview) && !app.applyStatus.busy} disabled={app.applyStatus.busy} onclick={() => app.applyCurrent()}>
             {applyText}
           </button>
-          {#if isArena}<div class="note">Item sets can't be imported in Arena — shown for reference.</div>{/if}
+          {#if isArena}<div class="note">Item sets can't be imported in Arena - shown for reference.</div>{/if}
         {/if}
       </div>
 
@@ -745,7 +745,7 @@
             </div>
           {/if}
 
-          <!-- Best duo partners — Arena only (2v2v2v2) -->
+          <!-- Best duo partners - Arena only (2v2v2v2) -->
           {#if isArena && duoSynergies.length}
             <div class="card">
               <div class="c-title">Best duo partners</div>
@@ -857,7 +857,7 @@
   .gm-tier { font-style: normal; font-weight: 800; font-size: 11px; }
   .gm-title { margin-right: auto; }
   /* Bounded height + scroll so a module can hold ALL the data (every augment / item / round)
-     without overwhelming the screen — scroll within while holding Tab. */
+     without overwhelming the screen - scroll within while holding Tab. */
   .gm-body { padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; }
   .gm-body::-webkit-scrollbar { width: 8px; }
   .gm-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }

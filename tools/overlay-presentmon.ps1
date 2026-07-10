@@ -1,4 +1,4 @@
-# LanternGG overlay diagnostic — records HOW League presents its frames (Intel PresentMon).
+# LanternGG overlay diagnostic - records HOW League presents its frames (Intel PresentMon).
 #
 # What the person testing does:
 #   1. Right-click this file -> "Run with PowerShell" (one UAC prompt), any time before playing.
@@ -8,7 +8,7 @@
 #
 # Why: the overlay window is provably shown, topmost and above the game, yet not on screen.
 # The remaining suspect is the game's presentation path ("Hardware: Independent Flip" scans out
-# straight to the display and skips DWM composition — nothing can ride on top; "Composed: Flip"
+# straight to the display and skips DWM composition - nothing can ride on top; "Composed: Flip"
 # is composited and the overlay should show). PresentMon logs the path per frame, so the CSV
 # shows the mode and the exact moment it changes (e.g. on the first click in game).
 

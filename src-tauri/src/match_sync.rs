@@ -19,7 +19,7 @@ use tokio::sync::Notify;
 /// The sync loop's live connection state, read by `mh_status` (the LCU may be down while the UI
 /// still serves from the DB).
 static CONNECTED: AtomicBool = AtomicBool::new(false);
-/// True while a backfill / head sync / post-game finalize is running — `MhStatus.syncing`.
+/// True while a backfill / head sync / post-game finalize is running - `MhStatus.syncing`.
 static SYNCING: AtomicBool = AtomicBool::new(false);
 /// Last time a sync pass touched the DB (ms since epoch), 0 = never.
 static LAST_SYNC_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
@@ -89,7 +89,7 @@ fn part_from_stats(
     let mut augments = Vec::new();
     for k in ["playerAugment1", "playerAugment2", "playerAugment3", "playerAugment4", "playerAugment5", "playerAugment6"] {
         let a = i(&stats, k);
-        // The LCU can repeat an id across playerAugment slots — dedupe so per-augment stats
+        // The LCU can repeat an id across playerAugment slots - dedupe so per-augment stats
         // never count one game twice.
         if a != 0 && !augments.contains(&a) {
             augments.push(a);
@@ -170,7 +170,7 @@ fn identity_map(game: &Value) -> std::collections::HashMap<i64, Value> {
 fn match_header(game: &Value, detail: &str) -> MatchRow {
     let queue_id = i(game, "queueId");
     let mode = s(game, "gameMode");
-    // gameDuration is seconds in match history (already), but some payloads use ms — guard: if
+    // gameDuration is seconds in match history (already), but some payloads use ms - guard: if
     // it's implausibly large (> 24h in "seconds"), treat as ms.
     let raw_dur = i(game, "gameDuration");
     let dur = if raw_dur > 86_400 { raw_dur / 1000 } else { raw_dur };
@@ -223,7 +223,7 @@ pub fn normalize_list(game: &Value, self_puuid: &str) -> Option<MatchRow> {
     let mode = m.game_mode.clone();
     let queue_id = m.queue_id;
     // The list shape puts the self participant in `participants[0]`; its identity may be absent
-    // (we know the puuid regardless — it's the account we queried).
+    // (we know the puuid regardless - it's the account we queried).
     let self_player = game
         .get("participantIdentities")
         .and_then(|v| v.as_array())
@@ -296,7 +296,7 @@ pub fn normalize_eog(block: &Value, self_puuid: &str) -> Option<MatchRow> {
 }
 
 /// One EOG player row → PartRow. EOG puts stats either flat on the player or under `stats`; read
-/// both (flat wins). Very defensive — this is provisional data replaced by the `full` upsert.
+/// both (flat wins). Very defensive - this is provisional data replaced by the `full` upsert.
 fn eog_player(pl: &Value, team_id: i64, cherry: bool, self_puuid: &str) -> PartRow {
     // A view that reads `key` from the player, falling back to a nested `stats` object.
     let stats = pl.get("stats").cloned().unwrap_or(Value::Null);
@@ -326,7 +326,7 @@ fn eog_player(pl: &Value, team_id: i64, cherry: bool, self_puuid: &str) -> PartR
     let mut augments = Vec::new();
     for k in ["playerAugment1", "playerAugment2", "playerAugment3", "playerAugment4", "playerAugment5", "playerAugment6"] {
         let a = read(k);
-        // Same dedupe as the match-history path — repeated slot ids must not double-count.
+        // Same dedupe as the match-history path - repeated slot ids must not double-count.
         if a != 0 && !augments.contains(&a) {
             augments.push(a);
         }
@@ -396,7 +396,7 @@ fn list_games(page: &Value) -> Vec<Value> {
 // sync loop
 // ---------------------------------------------------------------------------
 
-/// ~150ms between detail fetches — the LCU is local but be polite; also keeps the UI responsive.
+/// ~150ms between detail fetches - the LCU is local but be polite; also keeps the UI responsive.
 const DETAIL_DELAY: Duration = Duration::from_millis(150);
 
 fn touch_last_sync() {
@@ -432,7 +432,7 @@ pub async fn run(app: AppHandle) {
         }
         let conn = cached.as_ref().unwrap();
 
-        // Resolve the active account. On failure the client likely closed — drop + rediscover.
+        // Resolve the active account. On failure the client likely closed - drop + rediscover.
         let summoner = match conn.current_summoner().await {
             Ok(s) if s.get("puuid").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false) => s,
             _ => {
@@ -449,7 +449,7 @@ pub async fn run(app: AppHandle) {
         }
 
         // Post-game fast path: trigger on the phase TRANSITION into an end-of-game state (or out
-        // of InProgress) — not on the state itself, which persists while the player sits on the
+        // of InProgress) - not on the state itself, which persists while the player sits on the
         // end-of-game screen and would re-run the fast path every pass. Checked before the head
         // sync so a just-finished game surfaces fastest.
         let phase = conn.gameflow_phase().await.unwrap_or_default();
@@ -506,7 +506,7 @@ async fn head_sync(app: &AppHandle, conn: &lcu::Lcu, puuid: &str) {
 }
 
 /// Deep backfill: page 100-sized chunks newest-first inserting 'list' stubs until an empty/errored
-/// page, then upgrade every non-full game. Resumable — inserts are idempotent, so re-running just
+/// page, then upgrade every non-full game. Resumable - inserts are idempotent, so re-running just
 /// re-pages. Sets `backfill_done` when a page comes back empty/errored.
 async fn backfill(app: &AppHandle, conn: &lcu::Lcu, puuid: &str) {
     let mut beg: u32 = 0;
@@ -514,9 +514,9 @@ async fn backfill(app: &AppHandle, conn: &lcu::Lcu, puuid: &str) {
         let end = beg + 99;
         let page = match conn.match_list(puuid, beg, end).await {
             Ok(p) => p,
-            // Deep offsets may be rejected by the service — that's the cap. An error on the very
+            // Deep offsets may be rejected by the service - that's the cap. An error on the very
             // FIRST page is indistinguishable from a transient LCU hiccup, so don't latch
-            // backfill_done there — a later pass retries from scratch.
+            // backfill_done there - a later pass retries from scratch.
             Err(_) => {
                 if beg > 0 {
                     store::set_backfill_done(puuid, true);
@@ -571,7 +571,7 @@ async fn upgrade_details(app: &AppHandle, conn: &lcu::Lcu, puuid: &str, game_ids
                     }
                 }
             }
-            Err(_) => { /* transient — a later pass retries (game stays non-full) */ }
+            Err(_) => { /* transient - a later pass retries (game stays non-full) */ }
         }
         tokio::time::sleep(DETAIL_DELAY).await;
     }

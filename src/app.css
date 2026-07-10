@@ -36,9 +36,9 @@
   --r: #e8b84d;
 
   /* match-history / placement results */
-  --p1: #e6b450; /* 1st — gold */
-  --pwin: #1fd187; /* 2nd–4th / victory — green */
-  --ploss: #f0616b; /* 5th–8th / defeat — red */
+  --p1: #e6b450; /* 1st - gold */
+  --pwin: #1fd187; /* 2nd-4th / victory - green */
+  --ploss: #f0616b; /* 5th-8th / defeat - red */
   /* arena subteam accents */
   --st-poro: #ff8fab;
   --st-minion: #4cc2ff;

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Nightly pre-scraper. Drives a real (stealthed) Chromium through metasrc — passing Cloudflare
-// like a normal browser, with a persistent profile — and runs our extract() over every
+// Nightly pre-scraper. Drives a real (stealthed) Chromium through metasrc - passing Cloudflare
+// like a normal browser, with a persistent profile - and runs our extract() over every
 // champion × mode × style, writing static JSON the app fetches instantly.
 //
 //   node scrape.js                          # full run (all champs, all modes), resuming
@@ -15,8 +15,8 @@
 // Cloudflare-stuck handling (when MANUAL=1): the scraper keeps the browser open, writes
 // data/status.json, and runs NOTIFY_CMD (env: LANTERN_STATE / LANTERN_MSG / LANTERN_VNC) so a
 // Discord bot can ping you with the VNC_HINT command; you VNC in, solve the one challenge, and
-// it resumes. Files are written incrementally and existing ones are skipped, so any run —
-// partial, failed, or interrupted — leaves last-good data in place and the next run continues.
+// it resumes. Files are written incrementally and existing ones are skipped, so any run -
+// partial, failed, or interrupted - leaves last-good data in place and the next run continues.
 const fs = require("fs");
 const path = require("path");
 // Browser backend (BACKEND env):
@@ -28,10 +28,10 @@ const path = require("path");
 let chromium;
 // Attaching over CDP to a normal browser needs no anti-detect backend (it's already a real
 // browser), and rebrowser's launch-time runtime patch actually breaks page.evaluate when
-// attached — so CDP mode always uses plain Playwright.
+// attached - so CDP mode always uses plain Playwright.
 const BACKEND = process.env.CDP ? "playwright" : (process.env.BACKEND || "playwright");
 if (BACKEND === "rebrowser") {
-  // Must be set before require — the patch reads it at load time.
+  // Must be set before require - the patch reads it at load time.
   process.env.REBROWSER_PATCHES_RUNTIME_FIX_MODE ||= "addBinding";
   chromium = require("rebrowser-playwright").chromium;
 } else if (BACKEND === "extra" || process.env.STEALTH) {
@@ -101,7 +101,7 @@ async function clearCloudflare(page, where) {
   if (!MANUAL) return false;
   notify("needs_solve", `Cloudflare is stuck${where ? " at " + where : ""}. VNC in and solve the challenge in the open browser, then it resumes.`);
   const ok = await waitClear(page, 900); // up to 15 min for the human
-  notify(ok ? "running" : "stalled", ok ? "Challenge solved — resuming scrape." : "No manual solve within 15 min; leaving last-good data, will resume next run.");
+  notify(ok ? "running" : "stalled", ok ? "Challenge solved - resuming scrape." : "No manual solve within 15 min; leaving last-good data, will resume next run.");
   return ok;
 }
 
@@ -118,11 +118,11 @@ async function loadBuild(page, url, mode) {
     const ready = await page.evaluate(pageReady).catch(() => false);
     if (ready) {
       const b = await page.evaluate(extractBuild).catch(() => null);
-      // Require item blocks — they lazy-load AFTER the rune/skill text, so accepting on
+      // Require item blocks - they lazy-load AFTER the rune/skill text, so accepting on
       // pageReady alone grabs an itemless page on the rapid style navigations.
       if (b && b.itemBlocks?.length && (b.runes || noRuneMode(mode) || i > 24)) return b;
     }
-    // Many style variants are "No Data Available" for a given champ/patch — skip them fast
+    // Many style variants are "No Data Available" for a given champ/patch - skip them fast
     // instead of waiting out the whole loop.
     if (i >= 2) {
       const noData = await page
@@ -157,7 +157,7 @@ async function downloadIcon(reqCtx, url, dest) {
 async function scrapeAugments(page, forceAll) {
   const outFile = path.join(OUT, "augments.json");
   if (!forceAll && !process.env.AUGMENTS_ONLY && fs.existsSync(outFile)) {
-    console.log("[augments] already present — skipping (FORCE to refresh)");
+    console.log("[augments] already present - skipping (FORCE to refresh)");
     return;
   }
   console.log("[augments] scraping tier list…");
@@ -200,7 +200,7 @@ async function main() {
   }
   // Builds change per PATCH, not daily. So a re-run on the same patch is a no-op (every file
   // is skipped), and a new patch forces a full refresh of the now-stale data. That makes the
-  // nightly cron cheap — it only does real work in the day or two after a patch drops.
+  // nightly cron cheap - it only does real work in the day or two after a patch drops.
   let forceAll = FORCE;
   try {
     const prev = JSON.parse(fs.readFileSync(path.join(OUT, "manifest.json"), "utf8"));
@@ -213,7 +213,7 @@ async function main() {
 
   // CDP=http://localhost:9222 attaches to a real Chrome YOU launched (not an automation
   // browser), so Cloudflare treats it like normal browsing and solving the check actually
-  // sticks — no infinite loop. Otherwise launch our own (CHANNEL=chrome uses your installed
+  // sticks - no infinite loop. Otherwise launch our own (CHANNEL=chrome uses your installed
   // browser binary; default is the bundled Chromium).
   let ctx;
   const cdp = process.env.CDP;
@@ -227,7 +227,7 @@ async function main() {
       channel: process.env.CHANNEL || undefined,
       viewport: { width: 1366, height: 900 },
       // Remove the "controlled by automated test software" flag (also clears navigator.webdriver)
-      // — the single most obvious tell Cloudflare reads.
+      // - the single most obvious tell Cloudflare reads.
       ignoreDefaultArgs: ["--enable-automation"],
       args: ["--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check"],
     });
@@ -241,7 +241,7 @@ async function main() {
     if (!cdp) await ctx.close();
     process.exit(2);
   }
-  notify("running", `Scanning patch ${version} — ${roster.length} champions × ${MODES.length} modes (${MODES.join("/")}), pace ${PACE_MS}ms. I'll DM you when it's done.`);
+  notify("running", `Scanning patch ${version} - ${roster.length} champions × ${MODES.length} modes (${MODES.join("/")}), pace ${PACE_MS}ms. I'll DM you when it's done.`);
 
   // Augment tier list + mirrored icons (the metasrc-only dataset/assets), once per run.
   await scrapeAugments(page, forceAll);
@@ -277,7 +277,7 @@ async function main() {
       const styles = (rec.availableStyles || []).filter((s) => s.param !== "recommended");
       const dataStyles = [{ param: "recommended", label: "Recommended" }]; // recommended has data
       let did = 0, nd = 0;
-      // Survey mode: only load the recommended page (to read the style list) — used to size a
+      // Survey mode: only load the recommended page (to read the style list) - used to size a
       // full run cheaply without scraping every style.
       for (const st of process.env.COUNT_ONLY ? [] : styles) {
         if (!forceAll && has(mode, champ.slug, st.param)) { skipC++; dataStyles.push(st); continue; }
@@ -285,7 +285,7 @@ async function main() {
         const sb = await loadBuild(page, buildUrl(champ.slug, mode, st.param), mode);
         pages++;
         if (sb && sb.itemBlocks?.length) { writeJson(path.join(OUT, "builds", mode, champ.slug, `${st.param}.json`), sb); okC++; did++; dataStyles.push(st); }
-        else if (sb && sb.noData) { nd++; ndC++; } // legitimately empty for this champ/patch — skip quietly
+        else if (sb && sb.noData) { nd++; ndC++; } // legitimately empty for this champ/patch - skip quietly
         else { failC++; process.stdout.write(`    ✗ ${champ.slug}/${mode}/${st.param} (${sb ? "no itemBlocks" : "null/challenged"})\n`); }
       }
       // Record only styles that actually have data, so the app offers real options (not metasrc's
@@ -293,7 +293,7 @@ async function main() {
       entry.modes[mode] = { styles: process.env.COUNT_ONLY ? rec.availableStyles || [] : dataStyles };
       process.stdout.write(`  ✓ ${champ.slug}/${mode} (+${did} styles, ${nd} no-data)\n`);
      } catch (e) {
-       // One flaky page (e.g. a mid-evaluate navigation) must never abort the whole scan —
+       // One flaky page (e.g. a mid-evaluate navigation) must never abort the whole scan -
        // log it, count it, and carry on; the next run's resume fills the gap.
        failC++;
        process.stdout.write(`  ✗ ${champ.slug}/${mode} (error: ${String((e && e.message) || e).slice(0, 90)})\n`);
@@ -305,7 +305,7 @@ async function main() {
 
   if (!cdp) await ctx.close();
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
-  notify("done", `Scan complete in ${mins} min — patch ${version}. ${okC} builds saved, ${ndC} no-data, ${failC} failed, ${skipC} skipped, ${pages} page loads across ${roster.length} champions × ${MODES.length} modes.`);
+  notify("done", `Scan complete in ${mins} min - patch ${version}. ${okC} builds saved, ${ndC} no-data, ${failC} failed, ${skipC} skipped, ${pages} page loads across ${roster.length} champions × ${MODES.length} modes.`);
   process.exit(0); // the CDP connection would otherwise keep the process alive
 }
 

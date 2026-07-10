@@ -2,11 +2,11 @@
 //! window while the in-game overlay is shown.
 //!
 //! Why it exists: on some machines (seen on Windows 11 26200 + NVIDIA) the game is promoted to
-//! "Hardware: Independent Flip" — its frames scan out straight to the display and DWM never
+//! "Hardware: Independent Flip" - its frames scan out straight to the display and DWM never
 //! composites the desktop over that region, so our transparent always-on-top overlay is invisible
 //! no matter how correct its z-order is. PresentMon showed DWM demoting the game to
 //! "Composed: Flip" for a few frames when our overlay appears, then re-promoting it: layered
-//! windows (WS_EX_LAYERED — which Tauri's transparent + click-through overlay must be) are
+//! windows (WS_EX_LAYERED - which Tauri's transparent + click-through overlay must be) are
 //! deliberately ignored by DWM's occlusion test. A plain, non-layered window is NOT ignored:
 //! while one overlaps the game's swapchain, the game stays composed and the overlay composites.
 //!
@@ -29,7 +29,7 @@ fn hwnd() -> Option<windows::Win32::Foundation::HWND> {
 }
 
 /// Raw breaker hwnd value (0 = not created). The tracker uses this to treat the breaker as one
-/// of our own windows in its foreground test — the breaker becoming the foreground window must
+/// of our own windows in its foreground test - the breaker becoming the foreground window must
 /// never count as "the game lost focus" (seen in the wild on first show).
 pub fn hwnd_isize() -> isize {
     HWND_VAL.load(Ordering::Relaxed)
@@ -38,7 +38,7 @@ pub fn hwnd_isize() -> isize {
 /// Debug-mode breaker size in physical px: a square big enough to SEE, to verify a non-layered
 /// window reaches the screen over the game at all. Default 200x200; overridable via the
 /// LANTERNGG_FLIPBREAK env var ("N" or "WxH") without a rebuild. The normal in-game breaker is
-/// always 1x1 — this size is used only by debug full-screen mode.
+/// always 1x1 - this size is used only by debug full-screen mode.
 fn debug_size() -> (i32, i32) {
     static SIZE: OnceLock<(i32, i32)> = OnceLock::new();
     *SIZE.get_or_init(|| {
@@ -55,7 +55,7 @@ fn debug_size() -> (i32, i32) {
     })
 }
 
-/// Show the normal (invisible) 1x1 breaker at physical screen position (x, y) — call with the
+/// Show the normal (invisible) 1x1 breaker at physical screen position (x, y) - call with the
 /// game window's bottom-left corner. Creates the window (once) on first use. No-op if creation
 /// failed.
 pub fn show_at(x: i32, y: i32) {
@@ -136,7 +136,7 @@ fn pump_thread(tx: std::sync::mpsc::Sender<isize>) {
             ..Default::default()
         };
         RegisterClassW(&wc);
-        // Deliberately NOT WS_EX_LAYERED and NOT WS_EX_TRANSPARENT — being a plain window is the
+        // Deliberately NOT WS_EX_LAYERED and NOT WS_EX_TRANSPARENT - being a plain window is the
         // entire point: both of those are exactly the "overlay-ish" categories DWM's occlusion
         // test exempts when deciding independent-flip eligibility. The cost is that the pixel
         // eats a click; at 1x1 on the game's bottom-left corner that's negligible.

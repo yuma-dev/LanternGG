@@ -38,7 +38,7 @@
     busy = true;
     error = null;
     try {
-      await restartElevated(); // on success the app restarts — we never get here
+      await restartElevated(); // on success the app restarts - we never get here
     } catch (e) {
       error = String(e);
     } finally {
@@ -69,7 +69,7 @@
             ({status.adminFlagged.length} flagged)
           </span>
         {/if}
-        — or run LanternGG as administrator too:
+        or run LanternGG as administrator too:
       </div>
       {#if error}<div class="err">{error}</div>{/if}
     </div>

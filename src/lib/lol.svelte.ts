@@ -120,7 +120,7 @@ export interface Shard {
   name: string;
   icon: string;
 }
-// Stat-shard icons from Riot's Data Dragon (not metasrc) — perk-image stat-mod files.
+// Stat-shard icons from Riot's Data Dragon (not metasrc) - perk-image stat-mod files.
 const STAT_ICON: Record<number, string> = {
   5008: "StatModsAdaptiveForceIcon.png",
   5005: "StatModsAttackSpeedIcon.png",

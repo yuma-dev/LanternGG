@@ -2,11 +2,11 @@
 //!
 //! Available only while a game is in progress. No auth; self-signed cert (same handling as
 //! the LCU). This is the lightweight, no-screen-capture data source for the in-game overlay
-//! (gold, items, abilities, timers) — and the probe we use to test whether Riot exposes
+//! (gold, items, abilities, timers) - and the probe we use to test whether Riot exposes
 //! Arena augment offers here.
 //!
 //! Kept for the planned in-game stats peek (gold/items/level) and as a re-runnable augment-API
-//! probe for future patches — not wired to a command yet. See docs/ingame-overlay-plan.md §5.
+//! probe for future patches - not wired to a command yet. See docs/ingame-overlay-plan.md §5.
 #![allow(dead_code)]
 
 use serde_json::Value;
@@ -34,14 +34,14 @@ pub async fn all_game_data() -> Result<Value, String> {
 /// The local player's champion as a Data-Dragon slug (lowercased internal id, e.g. "monkeyking"
 /// for Wukong), or None if not in a game / can't be determined. Derives the slug from
 /// `rawChampionName` ("game_character_displayname_MonkeyKing") which matches the ddragon id
-/// convention — more reliable than the localized display name. Identifies the local player by
+/// convention - more reliable than the localized display name. Identifies the local player by
 /// the active player's name across the field-name variants Riot has used (summonerName / riotId).
 pub async fn local_champion_slug() -> Option<String> {
     champion_slug_from(&all_game_data().await.ok()?)
 }
 
 /// The local player's champion slug + the game mode (e.g. "CHERRY" for Arena) from a single Live
-/// Client read. Available whenever a game is running — even when the League *client* is closed and
+/// Client read. Available whenever a game is running - even when the League *client* is closed and
 /// the LCU is unavailable, which is exactly the case the LCU-gated path used to miss.
 pub async fn ingame_champion_and_mode() -> Option<(String, Option<String>)> {
     let data = all_game_data().await.ok()?;
@@ -56,7 +56,7 @@ pub async fn ingame_champion_and_mode() -> Option<(String, Option<String>)> {
 fn champion_slug_from(data: &Value) -> Option<String> {
     let ap = data.get("activePlayer")?;
     // Prefer riotId (current canonical); skip empty fields. Modern clients leave the deprecated
-    // `summonerName` as "" — taking it blindly would match the wrong player (or none).
+    // `summonerName` as "" - taking it blindly would match the wrong player (or none).
     let me_name = ["riotId", "riotIdGameName", "summonerName"]
         .iter()
         .find_map(|k| ap.get(*k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()))?;
@@ -82,7 +82,7 @@ fn champion_slug_from(data: &Value) -> Option<String> {
 }
 
 /// TEMP diagnostic: once a game is live, poll the API and report whether the word
-/// "augment" appears ANYWHERE in the data — and dump the raw JSON for inspection. Also
+/// "augment" appears ANYWHERE in the data - and dump the raw JSON for inspection. Also
 /// probes a couple of guessed augment-specific endpoints. Runs until we've confirmed.
 pub async fn probe_augments() {
     let c = client();
@@ -110,7 +110,7 @@ pub async fn probe_augments() {
         let _ = std::fs::write(&out, &text);
 
         if has_augment {
-            println!("[liveclient] *** 'augment' FOUND in /allgamedata — dumping all endpoints ***");
+            println!("[liveclient] *** 'augment' FOUND in /allgamedata - dumping all endpoints ***");
             for ep in guesses {
                 if let Ok(r) = c.get(format!("{BASE}{ep}")).send().await {
                     let status = r.status();

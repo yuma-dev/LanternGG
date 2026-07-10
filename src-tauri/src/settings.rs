@@ -20,7 +20,7 @@ pub struct Settings {
     pub import_items: bool,
     pub import_spells: bool,
     /// Delete every OTHER app's on-disk item set (Blitz, OP.GG, your own) so ours is guaranteed the
-    /// focused one in the in-game shop. Destructive — off by default; ours already sorts to the top
+    /// focused one in the in-game shop. Destructive - off by default; ours already sorts to the top
     /// via `priority`, this is the belt-and-suspenders guarantee + shop cleanup.
     pub clear_other_item_sets: bool,
     /// Show the docked overlay over the League client (lobby / champ select).
@@ -30,7 +30,7 @@ pub struct Settings {
     /// Automatically detect Arena augments on the selection screen (vs. F8 manual scan only).
     pub auto_scan_augments: bool,
     /// Relaunch elevated (UAC prompt) on every start. Needed ONLY when League/Riot itself runs
-    /// as administrator — UIPI otherwise hides key-state and blocks capture while the elevated
+    /// as administrator - UIPI otherwise hides key-state and blocks capture while the elevated
     /// game has focus, killing Tab-hold and the augment scanner. See elevation.rs.
     pub run_as_admin: bool,
 }
@@ -85,7 +85,7 @@ fn file_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
 // ---- Overlay layout (which in-game modules are pinned and where) ----
 //
 // Kept in its OWN file/global rather than folded into `Settings`: only the overlay window writes it,
-// and the main window's Settings panel writes `Settings` — separate stores mean neither can clobber
+// and the main window's Settings panel writes `Settings` - separate stores mean neither can clobber
 // the other's last write. Persisted to disk synchronously (`fs::write`) so it survives a crash or a
 // fast quit, unlike the WebView `localStorage` this replaced (which flushes lazily).
 

@@ -16,7 +16,7 @@ esac
 
 VNCLINE=""
 [ "${LANTERN_STATE}" = "needs_solve" ] && [ -n "${LANTERN_VNC}" ] && VNCLINE="VNC: ${LANTERN_VNC}"
-export CONTENT="**LanternGG — ${HEAD}**
+export CONTENT="**LanternGG - ${HEAD}**
 ${LANTERN_MSG}
 ${VNCLINE}"
 export USER_ID
@@ -29,7 +29,7 @@ def api(method, path, data):
         "https://discord.com/api/v10" + path,
         data=json.dumps(data).encode(), method=method,
         headers={"Authorization": "Bot " + tok, "Content-Type": "application/json",
-                 # Discord's edge 403s the default python-urllib User-Agent — set a real one.
+                 # Discord's edge 403s the default python-urllib User-Agent - set a real one.
                  "User-Agent": "LanternGG-Notifier (https://lantern.gg, 0.1)"})
     return json.load(urllib.request.urlopen(req))
 try:

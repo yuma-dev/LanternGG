@@ -1,12 +1,12 @@
 //! Window pixel capture for the augment scanner (Windows, GDI BitBlt).
 //!
-//! Returns the target window's client area as a tightly-packed, top-down BGRA8 buffer — the
+//! Returns the target window's client area as a tightly-packed, top-down BGRA8 buffer - the
 //! input `augment_cv::Frame` (Order::Bgra) + `augment_ocr` expect.
 //!
 //! CAVEAT: GDI BitBlt captures DWM-composited / windowed content fine, but can return black
 //! for some hardware-accelerated game surfaces. League in **borderless** usually composites and
 //! captures via GDI; if a live test shows black frames, switch this to Windows.Graphics.Capture
-//! (WGC) — same output buffer, different acquisition. Tracked in docs/ingame-overlay-plan.md.
+//! (WGC) - same output buffer, different acquisition. Tracked in docs/ingame-overlay-plan.md.
 //!
 //! (The module is `#[cfg(windows)]`-gated where it's declared in lib.rs.)
 
@@ -21,8 +21,8 @@ use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, PW_RENDERFULLCONTEN
 
 /// Capture `hwnd`'s client area to (width, height, BGRA8 top-down buffer).
 ///
-/// Tries `PrintWindow(PW_RENDERFULLCONTENT)` first — it asks the window to redraw itself and
-/// captures DWM-composited / many hardware-accelerated surfaces that plain `BitBlt` misses —
+/// Tries `PrintWindow(PW_RENDERFULLCONTENT)` first - it asks the window to redraw itself and
+/// captures DWM-composited / many hardware-accelerated surfaces that plain `BitBlt` misses -
 /// then falls back to `BitBlt`. If both come back essentially black it's almost certainly
 /// exclusive fullscreen or a GPU surface GDI can't see; the caller gets a clear error so the UI
 /// can tell the user to use Borderless (or we move this to Windows.Graphics.Capture).
@@ -65,7 +65,7 @@ pub fn capture_window_bgra(hwnd: HWND) -> Result<(i32, i32, Vec<u8>), String> {
         }
         if is_mostly_black(&buf) {
             return Err(
-                "capture: frame is black — GDI can't read this surface. Set League to Borderless \
+                "capture: frame is black - GDI can't read this surface. Set League to Borderless \
                  (not exclusive fullscreen); otherwise this needs Windows.Graphics.Capture."
                     .into(),
             );
@@ -105,7 +105,7 @@ unsafe fn read_dib(mem: HDC, bmp: windows::Win32::Graphics::Gdi::HBITMAP, w: i32
     }
 }
 
-/// True if (almost) every sampled pixel is near-black — i.e. the capture didn't see the surface.
+/// True if (almost) every sampled pixel is near-black - i.e. the capture didn't see the surface.
 fn is_mostly_black(buf: &[u8]) -> bool {
     if buf.len() < 4 {
         return true;
@@ -167,7 +167,7 @@ pub fn capture_primary_monitor_bgra() -> Result<(i32, i32, Vec<u8>), String> {
         if blit.is_err() {
             return Err("capture: screen BitBlt failed".into());
         }
-        // Don't hard-fail on a dark frame here — a paused/blank VOD is legitimately dark and
+        // Don't hard-fail on a dark frame here - a paused/blank VOD is legitimately dark and
         // detect_screen will just find no cards.
         buf.ok_or_else(|| "capture: GetDIBits failed".into()).map(|b| (w, h, b))
     }

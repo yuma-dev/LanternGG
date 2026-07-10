@@ -3,15 +3,15 @@
 Pre-scrapes metasrc nightly and serves the result as static JSON, so the desktop app fetches
 builds in ~milliseconds instead of doing a live page scrape per request. This is what makes
 **hover-follow** (showing a champion's build the instant you hover it in champ select) and
-instant lock work — a live scrape is 0.5–5 s, a file read is ~10 ms.
+instant lock work - a live scrape is 0.5-5 s, a file read is ~10 ms.
 
 The app uses this when reachable and **falls back to its built-in live scraper** otherwise, so
 the server is an accelerator, never a hard dependency.
 
 ## What it does
 
-`scrape.js` drives a real Chromium (Playwright) — which passes Cloudflare like a normal
-browser, clearing it once into a persistent profile — and runs the **exact same `extract()`**
+`scrape.js` drives a real Chromium (Playwright) - which passes Cloudflare like a normal
+browser, clearing it once into a persistent profile - and runs the **exact same `extract()`**
 the app's harvester uses (see `lib/extract.js`) over every champion × mode × style. Output:
 
 ```
@@ -41,7 +41,7 @@ HEADED=1 xvfb-run -a node scrape.js
 ## Run
 
 ```bash
-# Full nightly run (all champs, all modes). ~30–60 min, a few hundred MB.
+# Full nightly run (all champs, all modes). ~30-60 min, a few hundred MB.
 OUT=/srv/lantern/data node scrape.js
 
 # Serve it
@@ -69,7 +69,7 @@ HEADED=1 node scrape.js                 # watch the browser
 The scraper is built to *not* trigger Cloudflare (stealthed browser, paced requests, a
 persistent profile that re-uses the clearance cookie). When it still gets challenged and can't
 auto-clear, run it with `MANUAL=1`: it keeps the browser open, writes `data/status.json`, and
-fires `NOTIFY_CMD` so your **Discord bot can ping you** — then you VNC in, solve the one
+fires `NOTIFY_CMD` so your **Discord bot can ping you** - then you VNC in, solve the one
 challenge in the live browser, and it resumes on its own.
 
 Wire your bot to the signal:

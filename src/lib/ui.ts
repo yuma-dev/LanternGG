@@ -109,9 +109,9 @@ export function timeAgo(ms: number): string {
   return `${Math.floor(d / 365)}y ago`;
 }
 
-/** Locale-grouped integer (e.g. 12345 → "12,345"). Non-finite → "–". */
+/** Locale-grouped integer (e.g. 12345 → "12,345"). Non-finite → "-". */
 export function fmtNum(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(n)) return "–";
+  if (n == null || !Number.isFinite(n)) return "-";
   return Math.round(n).toLocaleString("en-US");
 }
 
@@ -145,7 +145,7 @@ export function queueName(queueId: number): string {
 
 /** Ordinal placement label (1 → "1st", 2 → "2nd", …). */
 export function placementLabel(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(n)) return "–";
+  if (n == null || !Number.isFinite(n)) return "-";
   const rem10 = n % 10;
   const rem100 = n % 100;
   const suffix =
@@ -189,7 +189,7 @@ export function isArenaMode(mode: string, queueId: number): boolean {
 }
 
 /**
- * Placement/result accent color. Arena: 1 → gold, 2–4 → green, 5–8 → red.
+ * Placement/result accent color. Arena: 1 → gold, 2-4 → green, 5-8 → red.
  * Classic: win → green, loss → red.
  */
 export function resultColor(opts: {
@@ -213,7 +213,7 @@ export function kdaRatio(k: number, d: number, a: number): string {
 /**
  * Standard 18-level leveling sequence derived from a max-priority string ("Q > E > W").
  * One point in each basic ability by level 3, R at 6/11/16, then max in priority order.
- * Deterministic — it's the conventional visualization of the priority, not separately scraped.
+ * Deterministic - it's the conventional visualization of the priority, not separately scraped.
  */
 export function levelingFromPriority(priority: string | null): string[] {
   const order = (priority?.match(/[QWE]/g) ?? []).filter((v, i, a) => a.indexOf(v) === i);

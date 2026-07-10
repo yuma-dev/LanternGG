@@ -3,7 +3,7 @@
 //! Direct port of the validated test harness `tests/augments/lib/{geometry,vision,match}.cjs`
 //! (see `tests/augments/README.md`). Operates on an in-memory pixel buffer so it works on both
 //! a decoded PNG (the parity test, RGBA) and a live screen capture (BGRA). No upscaling or
-//! thresholding is needed — Windows' OCR reads the names directly (see `augment_ocr.rs`).
+//! thresholding is needed - Windows' OCR reads the names directly (see `augment_ocr.rs`).
 //!
 //! Pipeline: `detect_screen` (layout + per-card rarity from the bright frame bars) →
 //! `name_rect` (where to crop each card's name for OCR) → `Dict::best_match` (longest
@@ -165,7 +165,7 @@ pub fn card_rect(card: &Card, w: i32, h: i32) -> Rect {
 
 /// A cheap content fingerprint of a card's name band: an FNV hash of the bright-pixel (white
 /// text) pattern across a coarse grid. Stable for the same augment, changes when the card's text
-/// changes — so a reroll (which keeps the same rarity) is detected even though the layout/rarity
+/// changes - so a reroll (which keeps the same rarity) is detected even though the layout/rarity
 /// signature is unchanged. The name sits on the dark card body, away from the shimmering border,
 /// so the pattern is stable frame-to-frame.
 pub fn card_fingerprint(f: &Frame, card: &Card) -> u64 {
@@ -202,7 +202,7 @@ pub fn card_fingerprint(f: &Frame, card: &Card) -> u64 {
 }
 
 // ---------------------------------------------------------------------------
-// Vision — adaptive card detection from the column brightness profile
+// Vision - adaptive card detection from the column brightness profile
 // ---------------------------------------------------------------------------
 
 /// Per-column fraction of bright pixels over the frame band, smoothed. Card borders (the glowing

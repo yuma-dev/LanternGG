@@ -67,14 +67,14 @@
       <span class="ksub tabnum">{kdaRatio(me.kills, me.deaths, me.assists)} KDA</span>
     </div>
 
-    <!-- Damage is present in every source (list/eog carry self stats too) — gate on the value,
+    <!-- Damage is present in every source (list/eog carry self stats too) - gate on the value,
          not the detail level, so provisional cards still show it. -->
     <div class="dmg">
       {#if me.damage > 0}
         <span class="dnum tabnum">{me.damage.toLocaleString("en-US")}</span>
         <span class="dsub tabnum">DMG · {dpm.toLocaleString("en-US")} DPM</span>
       {:else}
-        <span class="dnum">–</span>
+        <span class="dnum">-</span>
         <span class="dsub">DMG</span>
       {/if}
     </div>
@@ -92,7 +92,7 @@
 
     {#if arena && me.augments.length}
       <div class="augs">
-        <!-- Key by slot, not id — the LCU can repeat an augment id across playerAugment slots. -->
+        <!-- Key by slot, not id - the LCU can repeat an augment id across playerAugment slots. -->
         {#each me.augments.slice(0, 6) as aid, i (i)}
           {@const info = mh.augment(aid)}
           {#if info.icon}

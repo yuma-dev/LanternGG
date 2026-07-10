@@ -59,7 +59,7 @@ impl RiotData {
         }))
     }
 
-    /// Every champion as {slug,name,id,icon}, sorted by display name — for the picker.
+    /// Every champion as {slug,name,id,icon}, sorted by display name - for the picker.
     pub fn champion_list(&self) -> Vec<Value> {
         let mut list: Vec<Value> = self
             .champ_key_to_slug

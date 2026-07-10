@@ -42,7 +42,7 @@
     <div class="empty">
       {minGames && mh.augmentStats.some((a) => a.games > 0)
         ? "No augments with 3+ games yet."
-        : "No Arena games yet — play some Arena and your augment stats will appear here."}
+        : "No Arena games yet. Play some Arena and your augment stats will appear here."}
     </div>
   {:else}
     <div class="tbl">

@@ -1,8 +1,8 @@
 //! WinRT OCR for the augment scanner.
 //!
-//! Calls `Windows.Media.Ocr.OcrEngine` — the *same* engine the validated test harness drives
+//! Calls `Windows.Media.Ocr.OcrEngine` - the *same* engine the validated test harness drives
 //! from `ocr.ps1` (`Windows.Media.Ocr` via PowerShell), so Rust ↔ harness parity is real (see
-//! `augment-cv-ocr-findings` memory). Builds a `SoftwareBitmap` directly from a BGRA8 buffer —
+//! `augment-cv-ocr-findings` memory). Builds a `SoftwareBitmap` directly from a BGRA8 buffer -
 //! no temp PNG, no Tesseract bundle.
 
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};

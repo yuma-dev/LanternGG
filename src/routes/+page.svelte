@@ -90,7 +90,7 @@
     </div>
   </div>
 
-  <!-- In-game overlay test mode — hidden behind Ctrl+Shift+D; only shows an indicator when on -->
+  <!-- In-game overlay test mode - hidden behind Ctrl+Shift+D; only shows an indicator when on -->
   {#if debugOverlay}
     <div class="dbg">
       <button class="dbg-btn on" onclick={toggleDebugOverlay}>

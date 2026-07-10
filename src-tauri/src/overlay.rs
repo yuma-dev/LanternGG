@@ -1,13 +1,13 @@
 //! Docked client / in-game overlay.
 //!
 //! A SINGLE transparent, always-on-top, no-activate webview window that docks to the League
-//! client. One webview (not several) keeps it lean — the cost we fought to get idle CPU down.
+//! client. One webview (not several) keeps it lean - the cost we fought to get idle CPU down.
 //!
 //! A background thread (Win32) tracks the client window: it positions the overlay over the
 //! client, shows it only while the client is the active window, and emits the client geometry
 //! to the page so it can lay out its cards. Because a transparent window still eats clicks, the
 //! same thread polls the cursor and toggles click-through (`set_ignore_cursor_events`) so the
-//! window is interactive ONLY while the cursor is over one of the page's cards — every gap
+//! window is interactive ONLY while the cursor is over one of the page's cards - every gap
 //! passes clicks straight through to the client. No second webview, no per-pixel region.
 
 use serde_json::json;
@@ -43,11 +43,11 @@ pub fn game_overlay_active() -> bool {
 }
 
 /// Append a diagnostic line to this run's overlay log (and stdout). Lets us debug "the overlay
-/// doesn't show" on machines we can't reach — the file shows whether League windows are found,
+/// doesn't show" on machines we can't reach - the file shows whether League windows are found,
 /// the overlay is shown, monitor geometry, etc.
 ///
 /// One file per app run, named by start time, kept permanently under
-/// `%APPDATA%\gg.lantern.app\logs` (pruned to the newest [`LOG_KEEP`]) — so a session that
+/// `%APPDATA%\gg.lantern.app\logs` (pruned to the newest [`LOG_KEEP`]) - so a session that
 /// exhibited the bug can still be collected after the app was restarted.
 pub(crate) fn dlog(msg: &str) {
     // UTC time-of-day prefix: freeze diagnosis is about GAPS between lines (heartbeats stopping,
@@ -103,7 +103,7 @@ fn init_log_file() -> Option<std::path::PathBuf> {
     Some(dir.join(format!("overlay-{}.log", utc_stamp(secs))))
 }
 
-/// `YYYYMMDD-HHMMSS` (UTC) from unix seconds — civil-date math, avoids pulling in chrono.
+/// `YYYYMMDD-HHMMSS` (UTC) from unix seconds - civil-date math, avoids pulling in chrono.
 fn utc_stamp(secs: u64) -> String {
     let (days, rem) = (secs / 86_400, secs % 86_400);
     let (h, m, s) = (rem / 3600, rem % 3600 / 60, rem % 60);
@@ -155,7 +155,7 @@ pub fn overlay_set_hit_rects(rects: Vec<[f64; 4]>) {
 
 /// Unix millis of the overlay page's last heartbeat (0 = none yet) + whether the current gap has
 /// already been flagged. The page heartbeats every few seconds; the tracker logs when they stop
-/// while the in-game overlay is up — that's the "overlay shows but is frozen" report, and the
+/// while the in-game overlay is up - that's the "overlay shows but is frozen" report, and the
 /// surrounding [page] lines tell us which layer died (page JS suspended vs events not delivered).
 static LAST_PAGE_HB_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PAGE_HB_STALLED: AtomicBool = AtomicBool::new(false);
@@ -179,7 +179,7 @@ pub fn overlay_page_log(msg: String) {
         // The page beats every ~3s for its whole life so the stall detector always has a fresh
         // baseline (rate-limiting on the page side made the last-beat time go stale by up to 30s
         // and produced a false STALL on game entry). Write every beat while the game overlay is
-        // up — that's the evidence — but only 1-in-10 idle so idle logs stay small.
+        // up - that's the evidence - but only 1-in-10 idle so idle logs stay small.
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
         if !game_overlay_active() && n % 10 != 0 {
@@ -218,7 +218,7 @@ pub fn open_overlay(app: &AppHandle) -> tauri::Result<()> {
 
 /// Turn off DWM's open/minimize/maximize/restore transition animations for the overlay window.
 /// Without this, the first interaction (or a show) plays a window min/maximize animation that
-/// flashes the overlay and snaps it back — jarring for a docked HUD that should just appear.
+/// flashes the overlay and snaps it back - jarring for a docked HUD that should just appear.
 #[cfg(windows)]
 fn disable_window_animations(win: &tauri::WebviewWindow) {
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
@@ -289,7 +289,7 @@ fn tracker_loop(app: AppHandle) {
     let mut last_fgw: isize = 0; // previous foreground window (re-raise on change)
     let mut tick: u64 = 0;
 
-    // Our own overlay handle (for the foreground test — clicking a card must not hide us).
+    // Our own overlay handle (for the foreground test - clicking a card must not hide us).
     // Only the overlay itself counts: the standalone "main" window must NOT keep the overlay
     // shown, otherwise focusing the companion app leaves the overlay floating over it.
     let mut self_hwnds: Vec<isize> = Vec::new();
@@ -300,7 +300,7 @@ fn tracker_loop(app: AppHandle) {
     }
 
     dlog(&format!(
-        "[overlay] tracker start — overlay webview present={}, self_hwnds={}",
+        "[overlay] tracker start - overlay webview present={}, self_hwnds={}",
         app.get_webview_window(OVERLAY_LABEL).is_some(),
         self_hwnds.len()
     ));
@@ -329,7 +329,7 @@ fn tracker_loop(app: AppHandle) {
                 let age_ms = now_ms().saturating_sub(last);
                 if age_ms > 10_000 && !PAGE_HB_STALLED.swap(true, Ordering::Relaxed) {
                     dlog(&format!(
-                        "[page] heartbeat STALLED — last beat {:.1}s ago (page JS frozen or invoke path dead; Rust alive)",
+                        "[page] heartbeat STALLED - last beat {:.1}s ago (page JS frozen or invoke path dead; Rust alive)",
                         age_ms as f64 / 1000.0
                     ));
                 }
@@ -383,7 +383,7 @@ fn tracker_loop(app: AppHandle) {
             }
             continue;
         } else if shown && last_geom.is_some() && client.is_none() {
-            // Just left debug mode with no client to track — hide so the normal path re-acquires.
+            // Just left debug mode with no client to track - hide so the normal path re-acquires.
             let _ = overlay.hide();
             shown = false;
             last_geom = None;
@@ -430,7 +430,7 @@ fn tracker_loop(app: AppHandle) {
 
         // --- 1. Make sure we have a live window to position over ---
         // The in-game window ALWAYS takes priority over the client: if League is in a game but
-        // we're still tracking a client window, switch to the game — even when that client window
+        // we're still tracking a client window, switch to the game - even when that client window
         // is still valid. On multi-monitor / "don't minimize client during game" setups the client
         // window stays visible the whole game, so the old behavior (only look for the game once the
         // client handle became invalid) left the overlay glued to the background client and it never
@@ -442,7 +442,7 @@ fn tracker_loop(app: AppHandle) {
         if (!valid || want_game) && last_rescan.elapsed() > Duration::from_millis(1000) {
             last_rescan = Instant::now();
             if let Some(h) = find_window_for_pids(&game_pids) {
-                // Game window found — dock to it (priority over any client window).
+                // Game window found - dock to it (priority over any client window).
                 if !valid || context != "game" {
                     client = Some(h);
                     context = "game";
@@ -456,7 +456,7 @@ fn tracker_loop(app: AppHandle) {
                     crate::fsopt::ensure_swap_upgrade_disabled();
                 }
             } else if !valid {
-                // No game window yet and our client handle is gone — (re)acquire the client window.
+                // No game window yet and our client handle is gone - (re)acquire the client window.
                 // (Never null a still-valid client just because the game has no window yet.)
                 client = None;
                 if let Some(h) = find_window_for_pids(&client_pids) {
@@ -464,7 +464,7 @@ fn tracker_loop(app: AppHandle) {
                     context = "client";
                     target_pids = client_pids.clone();
                     dlog(&format!("[overlay] found client window {:?} (pids={:?})", h.0, client_pids));
-                    // An elevated client means the game it launches will be elevated too — warn
+                    // An elevated client means the game it launches will be elevated too - warn
                     // the user about the UIPI trap BEFORE they're in a match.
                     crate::elevation::check_pids(&app, "client", &client_pids);
                 }
@@ -505,7 +505,7 @@ fn tracker_loop(app: AppHandle) {
             continue;
         }
 
-        // "Active" = the focused window belongs to the League client (ANY of its processes — the
+        // "Active" = the focused window belongs to the League client (ANY of its processes - the
         // LeagueClientUx frame and its CEF render windows all share the PID set) or to us.
         // Matching by PID rather than the single tracked handle is what lets the overlay reappear
         // every time you tab back into the client, even when the focused window isn't the exact
@@ -588,7 +588,7 @@ fn tracker_loop(app: AppHandle) {
         } else if shown {
             let _ = overlay.hide();
             shown = false;
-            // Log WHO took the foreground — tells "user tabbed away" apart from "some window
+            // Log WHO took the foreground - tells "user tabbed away" apart from "some window
             // (ours? an overlay app's?) stole focus from the game".
             let fg_desc = unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
@@ -604,7 +604,7 @@ fn tracker_loop(app: AppHandle) {
 
         // Flip breaker: while the in-game overlay is up, park a 1px non-layered window on the
         // game's bottom-left corner so DWM keeps the game composited (layered windows like our
-        // overlay are ignored by the occlusion test that decides independent flip — see
+        // overlay are ignored by the occlusion test that decides independent flip - see
         // flipbreak.rs). Hidden the moment the overlay isn't over a game.
         if shown && context == "game" {
             let pos = (cl, ct + ch - 1);
@@ -673,7 +673,7 @@ fn interact_tick(
     let tab = crate::hotkeys::tab_down();
     if tab != *last_tab {
         let _ = app.emit("overlay-interact", json!({ "active": tab }));
-        // Emit-side record (in game only — on the desktop Tab fires constantly). Pairs with the
+        // Emit-side record (in game only - on the desktop Tab fires constantly). Pairs with the
         // page's "tab held=" receipt line: emit without receipt = event path dead, no emit at
         // all = the key poll/tracker never saw the press.
         if context == "game" {
@@ -689,7 +689,7 @@ fn interact_tick(
     // --- Click-through toggle from cursor position vs the page's card rects ---
     // In game the only interactive surface is the Tab-hold panel, so gate on OUR Tab state rather
     // than waiting for the page to clear its hit rects: releasing Tab makes the overlay click-through
-    // on the very next poll (~16ms) instead of after the JS round-trip that re-reports rects — which
+    // on the very next poll (~16ms) instead of after the JS round-trip that re-reports rects - which
     // is what let the first post-Tab click land on the overlay instead of the game.
     let interactive_ctx = context != "game" || tab;
     // A few logical px of slop around each rect so a click that just barely catches an edge (or
@@ -752,7 +752,7 @@ fn dlog_env() {
     }
 }
 
-/// Log the command line our WebView2 BROWSER process actually got (delayed a few seconds — the
+/// Log the command line our WebView2 BROWSER process actually got (delayed a few seconds - the
 /// browser process spawns with the first webview). We ship Chromium flags via
 /// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (CalculateNativeWinOcclusion off, no
 /// occluded-window backgrounding); whether the runtime merged or dropped them can vary by
@@ -853,7 +853,7 @@ fn dlog_game_diag(overlay: &tauri::WebviewWindow, game: windows::Win32::Foundati
         let z = &mut *(lparam.0 as *mut Z);
         let h = hwnd.0 as isize;
         if h == z.overlay {
-            z.verdict = "overlay ABOVE game (z-order OK — if still invisible it's a composition bypass)";
+            z.verdict = "overlay ABOVE game (z-order OK - if still invisible it's a composition bypass)";
             return false.into();
         }
         if h == z.game {
@@ -879,7 +879,7 @@ fn dlog_game_diag(overlay: &tauri::WebviewWindow, game: windows::Win32::Foundati
         above: Vec::new(),
     };
     unsafe {
-        // Returns Err when the callback stops the walk early — that's the normal "found it" path.
+        // Returns Err when the callback stops the walk early - that's the normal "found it" path.
         let _ = EnumWindows(Some(zcb), LPARAM(&mut z as *mut Z as isize));
     }
     dlog(&format!(
@@ -909,7 +909,7 @@ fn monitor_work_area(hwnd: windows::Win32::Foundation::HWND) -> Option<windows::
     }
 }
 
-/// Full bounds (physical px) of the primary monitor — used by debug full-screen mode.
+/// Full bounds (physical px) of the primary monitor - used by debug full-screen mode.
 #[cfg(windows)]
 fn primary_monitor_rect() -> Option<windows::Win32::Foundation::RECT> {
     use windows::Win32::Foundation::POINT;
@@ -974,7 +974,7 @@ pub(crate) fn find_window_for_pids(pids: &HashSet<u32>) -> Option<windows::Win32
             let mut r = RECT::default();
             if GetWindowRect(hwnd, &mut r).is_ok() {
                 let (w, h) = (r.right - r.left, r.bottom - r.top);
-                // Keep the LARGEST qualifying window — the League client has several top-level
+                // Keep the LARGEST qualifying window - the League client has several top-level
                 // windows (CEF helpers, tooltips); the main client is the biggest, so picking by
                 // area avoids latching onto a small secondary window.
                 if w > 300 && h > 300 {

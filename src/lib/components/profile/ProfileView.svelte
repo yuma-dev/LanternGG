@@ -59,9 +59,9 @@
         {#if mh.matches.length === 0 && !mh.loadingPage}
           <div class="empty">
             {#if disconnected}
-              Not connected to the League client. Start League — your history will sync automatically.
+              Not connected to the League client. Start League and your history will sync automatically.
             {:else}
-              Start League and play a game — your history will appear here.
+              Start League and play a game, your history will appear here.
             {/if}
           </div>
         {:else}

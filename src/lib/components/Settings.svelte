@@ -43,7 +43,7 @@
   }
 
   // The admin toggle is special: turning it ON goes through restart_elevated (persists the
-  // setting, then relaunches with a UAC prompt — a declined prompt rolls it back Rust-side).
+  // setting, then relaunches with a UAC prompt - a declined prompt rolls it back Rust-side).
   // Turning it OFF is a plain setting write; the next start is non-elevated.
   async function toggleAdmin() {
     if (!s) return;
@@ -122,7 +122,7 @@
           {@render toggle(
             "clearOtherItemSets",
             "Clear all other item sets",
-            "Delete every other app's item set (Blitz, OP.GG, your own) so ours is guaranteed focused. Destructive — off by default.",
+            "Delete every other app's item set (Blitz, OP.GG, your own) so ours is guaranteed focused. Destructive, so it's off by default.",
             true,
           )}
         </section>
@@ -141,7 +141,7 @@
           <div class="shead">
             <div class="stitle">Administrator</div>
             <div class="ssub">
-              Only needed if Riot Client / League itself runs as administrator — Windows then hides
+              Only needed if Riot Client / League itself runs as administrator. Windows then hides
               Tab and the game screen from normal apps, so the in-game overlay can't react.
             </div>
           </div>
@@ -171,7 +171,7 @@
         <section>
           <div class="shead">
             <div class="stitle">Updates</div>
-            <div class="ssub">LanternGG updates itself from GitHub — download, install, restart.</div>
+            <div class="ssub">LanternGG updates itself from GitHub: download, install, restart.</div>
           </div>
           <div class="upd">
             <div class="rtext">

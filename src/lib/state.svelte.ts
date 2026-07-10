@@ -79,7 +79,7 @@ class AppState {
     }).catch(() => {});
     this.syncApplied(this.client);
     this.followClient(this.client);
-    // No default champion — the app opens on the home screen until one is picked.
+    // No default champion - the app opens on the home screen until one is picked.
   }
 
   // Track what the client has applied in-game. The orchestrator auto-pushes the Recommended
@@ -97,8 +97,8 @@ class AppState {
     }
   }
 
-  // Follow the live client: when a champion is locked in champ select — or, on the overlay,
-  // merely hovered — point the app at that champion + the detected mode (once per change, so it
+  // Follow the live client: when a champion is locked in champ select - or, on the overlay,
+  // merely hovered - point the app at that champion + the detected mode (once per change, so it
   // never fights manual navigation). A locked champion always wins over a hovered one.
   private _followed = 0;
   private followClient(s: ClientState) {
@@ -113,7 +113,7 @@ class AppState {
       }
       return;
     }
-    // In game: follow the detected in-game champion so the app shows it automatically — including
+    // In game: follow the detected in-game champion so the app shows it automatically - including
     // when the app is started mid-game. Until detection lands, leave the current view as-is (it's
     // usually already the same champion from champ select), so there's no flash to home.
     if (s.phase === "InProgress") {

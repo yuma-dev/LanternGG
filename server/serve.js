@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tiny static file server for the scraped data, with permissive CORS so the desktop app
 // (a different origin) can fetch it. For production you can equally point Caddy/nginx at
-// the OUT dir — this is just a zero-dependency convenience.
+// the OUT dir - this is just a zero-dependency convenience.
 //
 //   node serve.js            # serves ./data on :8787
 //   PORT=9000 OUT=/srv/lantern/data node serve.js

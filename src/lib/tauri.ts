@@ -57,7 +57,7 @@ export interface Settings {
   overlayOnClient: boolean;
   overlayInGame: boolean;
   autoScanAugments: boolean;
-  // Relaunch elevated (UAC) on every start — the fix for League itself running as admin.
+  // Relaunch elevated (UAC) on every start - the fix for League itself running as admin.
   runAsAdmin: boolean;
 }
 export const getSettings = () => invoke<Settings>("get_settings");
@@ -123,12 +123,12 @@ export function onOverlayTarget(cb: (t: OverlayTarget) => void): Promise<Unliste
   return listen<OverlayTarget>("overlay-target", (e) => cb(e.payload));
 }
 
-// In-game: Tab held/released (hold-to-interact). Observe-only — the game still gets Tab.
+// In-game: Tab held/released (hold-to-interact). Observe-only - the game still gets Tab.
 export function onOverlayInteract(cb: (active: boolean) => void): Promise<UnlistenFn> {
   return listen<{ active: boolean }>("overlay-interact", (e) => cb(e.payload.active));
 }
 
-// In-game: the F8 scan hotkey was pressed — the page should run an augment scan.
+// In-game: the F8 scan hotkey was pressed - the page should run an augment scan.
 export function onOverlayScanRequest(cb: () => void): Promise<UnlistenFn> {
   return listen("overlay-scan-request", () => cb());
 }
@@ -144,7 +144,7 @@ export const setOverlayHitRects = (rects: [number, number, number, number][]) =>
   invoke("overlay_set_hit_rects", { rects });
 
 // Freeze diagnostics: page-side heartbeats/events, appended to the per-run overlay log so the
-// Rust and page timelines interleave. Fire-and-forget — never let logging throw into UI code.
+// Rust and page timelines interleave. Fire-and-forget - never let logging throw into UI code.
 export const overlayPageLog = (msg: string) =>
   invoke("overlay_page_log", { msg }).catch(() => {});
 
