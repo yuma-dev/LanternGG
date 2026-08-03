@@ -40,7 +40,9 @@ pub fn start() {
     if STARTED.swap(true, Ordering::Relaxed) {
         return;
     }
-    std::thread::spawn(|| unsafe { run() });
+    let _ = std::thread::Builder::new()
+        .name("lantern-hotkeys".into())
+        .spawn(|| unsafe { run() });
 }
 
 unsafe fn run() {
@@ -70,12 +72,12 @@ unsafe fn run() {
     let hook = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), None, 0) {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("[hotkeys] failed to install keyboard hook: {e}");
+            tracing::error!(target: "hotkeys", error = %e, "failed to install keyboard hook - Tab-hold and F8 are dead this run");
             STARTED.store(false, Ordering::Relaxed);
             return;
         }
     };
-    println!("[hotkeys] keyboard watch active (Tab=interact, F8=scan)");
+    tracing::info!(target: "hotkeys", "keyboard watch active (Tab=interact, F8=scan)");
 
     // LL hooks require the installing thread to pump messages.
     let mut msg = MSG::default();

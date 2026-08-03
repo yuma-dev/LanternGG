@@ -13,12 +13,16 @@ mod flipbreak;
 mod fsopt;
 mod elevation;
 mod lcu;
+/// App-wide logging. Declared here, but initialized as the very first thing `run()` does.
+pub mod log;
 mod liveclient;
 mod match_sync;
 mod overlay;
 mod riotdata;
 mod settings;
-mod store;
+/// Public so `tests/store_early_access.rs` can assert the before-init path degrades rather than
+/// aborting the process (the v0.10.0 instant-close crash).
+pub mod store;
 
 use riotdata::RiotData;
 use serde_json::{json, Value};
@@ -168,18 +172,20 @@ async fn fetch_build(slug: &str, mode: &str, style: &str) -> Option<Value> {
     let resp = match http().get(&url).send().await {
         Ok(r) => r,
         Err(e) => {
-            println!("[data] GET {url} failed: {e}");
+            // The orchestrator polls every 700ms during champ select, so a homeserver outage
+            // would otherwise be one line per attempt.
+            crate::warn_every!(Duration::from_secs(30), target: "data", %url, error = %e, "GET failed");
             return None;
         }
     };
     if !resp.status().is_success() {
-        println!("[data] GET {url} -> {}", resp.status());
+        crate::warn_every!(Duration::from_secs(30), target: "data", %url, status = %resp.status(), "GET non-success");
         return None;
     }
     match resp.json::<Value>().await {
         Ok(v) => Some(v),
         Err(e) => {
-            println!("[data] bad JSON from {url}: {e}");
+            tracing::warn!(target: "data", %url, error = %e, "bad JSON");
             None
         }
     }
@@ -191,7 +197,7 @@ async fn fetch_augments() -> Option<Value> {
     let url = format!("{DATA_BASE}/augments.json");
     let resp = http().get(&url).send().await.ok()?;
     if !resp.status().is_success() {
-        println!("[data] GET {url} -> {}", resp.status());
+        tracing::warn!(target: "data", %url, status = %resp.status(), "GET non-success");
         return None;
     }
     let mut v: Value = resp.json().await.ok()?;
@@ -474,38 +480,45 @@ async fn push_build(conn: &lcu::Lcu, build: &Value, champ_id: i64, name: &str, m
                 .map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
             if perks.len() == 9 {
                 match conn.push_rune_page(&title, p, s, &perks).await {
-                    Ok(_) => { runes_ok = true; println!("[push] runes active: {title}"); }
-                    Err(e) => println!("[push] runes FAILED: {e}"),
+                    Ok(_) => { runes_ok = true; tracing::info!(target: "push", %title, "runes active"); }
+                    Err(e) => tracing::error!(target: "push", error = %e, "runes FAILED"),
                 }
             } else {
-                println!("[push] runes absent in scrape (mode={mode})");
+                tracing::warn!(target: "push", mode, "runes absent in scrape");
             }
         } else {
-            println!("[push] runes absent in scrape (mode={mode})");
+            tracing::warn!(target: "push", mode, "runes absent in scrape");
         }
     }
 
     if flags.items {
         let blocks = build_item_blocks(build);
-        println!("[push] item blocks: {:?}", blocks.iter().map(|(t, ids)| format!("{t}({})", ids.len())).collect::<Vec<_>>());
+        tracing::info!(target: "push", blocks = ?blocks.iter().map(|(t, ids)| format!("{t}({})", ids.len())).collect::<Vec<_>>(), "item blocks");
         // Remove our own set from the LCU account store first (non-destructive: keeps the user's own
         // sets) so the client never re-syncs a stale copy of ours onto disk as a duplicate. Then
         // write to the on-disk Config files the in-game shop reads - the only place `priority` (what
         // auto-selects ours) is honored.
         if let Ok(summ) = conn.current_summoner().await {
             if let Some(sid) = summ.get("summonerId").and_then(|v| v.as_i64()) {
-                let _ = conn.clear_item_sets(sid).await;
+                // Unchecked before, even though every other step of push_build reported itself:
+                // a failure here leaves a stale copy of our set that the client re-syncs to disk.
+                if let Err(e) = conn.clear_item_sets(sid).await {
+                    tracing::warn!(target: "push", error = %e, "clearing our LCU item sets failed; a stale copy may re-sync");
+                }
             }
         }
         #[cfg(windows)]
         match (lcu::install_dir(), riotdata::load().await.ok().and_then(|rd| rd.champ_key_to_internal.get(&champ_id).cloned())) {
             (Some(install), Some(internal)) => {
                 match write_disk_item_set(&install, &internal, &title, champ_id, map_id, &blocks, flags.clear_other_item_sets) {
-                    Ok(_) => { items_ok = true; println!("[push] item set on disk: {internal}/Recommended ({} blocks, champ={champ_id} map={map_id}, wipe_others={})", blocks.len(), flags.clear_other_item_sets); }
-                    Err(e) => println!("[push] item set disk write FAILED: {e}"),
+                    Ok(_) => {
+                        items_ok = true;
+                        tracing::info!(target: "push", %internal, blocks = blocks.len(), champ_id, map_id, wipe_others = flags.clear_other_item_sets, "item set on disk");
+                    }
+                    Err(e) => tracing::error!(target: "push", error = %e, "item set disk write FAILED"),
                 }
             }
-            (install, internal) => println!("[push] item set skipped (install_dir={}, internal_name={})", install.is_some(), internal.is_some()),
+            (install, internal) => tracing::warn!(target: "push", install_dir = install.is_some(), internal_name = internal.is_some(), "item set skipped"),
         }
     }
 
@@ -516,8 +529,8 @@ async fn push_build(conn: &lcu::Lcu, build: &Value, champ_id: i64, name: &str, m
                 .filter_map(|s| s.as_str()).filter_map(|n| rd.spell_name_to_key.get(n).copied()).collect();
             if keys.len() == 2 {
                 match conn.set_summoner_spells(keys[0], keys[1]).await {
-                    Ok(_) => { spells_ok = true; println!("[push] spells set: {keys:?}"); }
-                    Err(e) => println!("[push] spells FAILED: {e}"),
+                    Ok(_) => { spells_ok = true; tracing::info!(target: "push", ?keys, "spells set"); }
+                    Err(e) => tracing::error!(target: "push", error = %e, "spells FAILED"),
                 }
             }
         }
@@ -586,7 +599,7 @@ async fn orchestrate() {
         };
         let conn = cached.as_ref().unwrap();
         if phase != last_phase {
-            println!("[orch] phase={phase}");
+            tracing::info!(target: "orch", phase, "gameflow phase");
             // The manual champion override is per-match: leaving InProgress ends it. (The
             // live-client loop clears it too, but that path never fires when the Live Client
             // API is blocked - the exact case the override exists for.)
@@ -665,18 +678,18 @@ async fn orchestrate() {
         set_client_state(json!({ "connected": true, "phase": phase, "queueMode": queue_mode,
             "lockedChampion": locked_ref, "hoveredChampion": null, "autoApply": auto }));
 
-        println!("[orch] champ-select: {name} ({slug}) mode={mode} - fetching…");
+        tracing::info!(target: "orch", %name, %slug, mode, "champ-select lock - fetching build");
         let started = Instant::now();
         match fetch_build(&slug, mode, "recommended").await {
             Some(build) => {
-                println!("[orch] fetched in {}ms; pushing…", started.elapsed().as_millis());
+                tracing::info!(target: "orch", ms = started.elapsed().as_millis(), "build fetched; pushing");
                 let applied = push_build(conn, &build, champ_id, &name, mode, map_id, ApplyFlags::from_settings(&cfg)).await;
                 last_pushed = champ_id;
                 auto = json!({ "status": "applied", "lastChampion": locked_ref.clone(), "applied": applied,
                     "message": format!("{name} · {} · Recommended", mode_label(mode)) });
             }
             None => {
-                println!("[orch] no build for {slug} ({mode})");
+                tracing::warn!(target: "orch", %slug, mode, "no build available");
                 auto = json!({ "status": "error", "lastChampion": locked_ref.clone(), "applied": null,
                     "message": "Build unavailable - retry" });
             }
@@ -739,7 +752,7 @@ async fn get_augments() -> Result<Value, String> {
     if let Some(v) = fetch_augments().await {
         return Ok(v);
     }
-    println!("[data] augments: homeserver unreachable, using baked fallback");
+    tracing::warn!(target: "data", "augments: homeserver unreachable, using baked fallback");
     serde_json::from_str(AUGMENTS_JSON).map_err(|e| e.to_string())
 }
 
@@ -804,7 +817,21 @@ fn scan_cards(
         .map(|c| {
             let name_r = augment_cv::name_rect(c, w, h);
             let (cw, ch, crop) = frame.crop_bgra(name_r);
-            let text = augment_ocr::ocr_bgra(cw, ch, &crop).unwrap_or_default();
+            let text = match augment_ocr::ocr_bgra(cw, ch, &crop) {
+                Ok(t) => t,
+                Err(e) => {
+                    // Downstream this empty string fails the dictionary match and is discarded as
+                    // a mid-fade garbled frame - so without this line, a machine missing the OCR
+                    // language pack looks identical to one that simply never saw an augment screen.
+                    crate::warn_every!(
+                        Duration::from_secs(30),
+                        target: "cv",
+                        error = %e,
+                        "OCR failed - augment names cannot be read on this machine"
+                    );
+                    String::new()
+                }
+            };
             let hit = dict.best_match(&text, Some(&c.rarity));
             json!({
                 "slot": c.slot,
@@ -833,8 +860,8 @@ async fn scan_augments() -> Result<Value, String> {
         // In debug, dump the exact captured frame so card geometry can be analyzed offline.
         if debug {
             match save_capture_png(w, h, &buf) {
-                Ok(p) => println!("[scan] saved capture ({w}x{h}) to {p}"),
-                Err(e) => println!("[scan] capture save failed: {e}"),
+                Ok(p) => tracing::debug!(target: "autoscan", w, h, path = %p, "saved capture"),
+                Err(e) => tracing::warn!(target: "autoscan", error = %e, "capture save failed"),
             }
         }
         let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
@@ -861,7 +888,9 @@ fn auto_scan_loop(app: tauri::AppHandle) {
     let dict = match augment_cv::Dict::from_json(AUGMENTS_JSON, PRISMATIC_JSON) {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("[autoscan] dict load failed: {e}");
+            // This return kills the whole auto-scan thread for the rest of the run, so it is an
+            // error, not a warning.
+            tracing::error!(target: "autoscan", error = %e, "dict load failed - automatic augment detection is DISABLED this run");
             return;
         }
     };
@@ -901,7 +930,21 @@ fn auto_scan_loop(app: tauri::AppHandle) {
         // rarity, so rarity alone would miss them). `frame` borrows `buf`, so scope it before
         // returning the buffer for the OCR tier below.
         let probe: Option<(String, augment_cv::Detection, i32, i32, Vec<u8>)> = (|| {
-            let (w, h, buf) = capture_for_scan(overlay::debug_on()).ok()?;
+            let (w, h, buf) = match capture_for_scan(overlay::debug_on()) {
+                Ok(v) => v,
+                Err(e) => {
+                    // capture.rs writes real diagnostics here (black frame, no game window,
+                    // UIPI-blocked capture) and the `.ok()?` that used to be on this line
+                    // discarded all of them, 11 times a second.
+                    crate::warn_every!(
+                        Duration::from_secs(30),
+                        target: "capture",
+                        error = %e,
+                        "auto-scan capture failed"
+                    );
+                    return None;
+                }
+            };
             let (sig, det) = {
                 let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
                 let det = augment_cv::detect_screen(&frame)?;
@@ -936,12 +979,13 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                 if cards.iter().all(|c| c["match"].is_null()) {
                     continue;
                 }
-                overlay::dlog(&format!(
-                    "[autoscan] emitted scan layout={} cards={} (matched={})",
-                    det.id,
-                    cards.len(),
-                    cards.iter().filter(|c| !c["match"].is_null()).count()
-                ));
+                tracing::debug!(
+                    target: "autoscan",
+                    layout = det.id,
+                    cards = cards.len(),
+                    matched = cards.iter().filter(|c| !c["match"].is_null()).count(),
+                    "emitted scan"
+                );
                 let value = json!({ "present": true, "layout": det.id, "clientW": w, "clientH": h, "cards": cards });
                 let _ = app.emit("augment-scan", value);
                 last_sig = sig;
@@ -955,7 +999,7 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                         last_sig.clear();
                         miss = 0;
                         active = false;
-                        overlay::dlog("[autoscan] emitted clear (screen gone)");
+                        tracing::debug!(target: "autoscan", "emitted clear (screen gone)");
                         let _ = app.emit("augment-scan", json!({ "present": false }));
                     }
                 } else {
@@ -1010,7 +1054,7 @@ async fn ingame_champion_loop() {
             Some((slug, mode)) => {
                 miss = 0;
                 if last_slug.as_deref() != Some(slug.as_str()) {
-                    println!("[ingame] champion: {slug} (mode {mode:?})");
+                    tracing::info!(target: "ingame", %slug, ?mode, "champion detected");
                     let champ = riotdata::load()
                         .await
                         .ok()
@@ -1071,12 +1115,12 @@ async fn set_champion_override(slug: Option<String>) -> Result<(), String> {
             if let Ok(mut o) = override_cell().lock() {
                 *o = champ;
             }
-            println!("[override] in-game champion pinned: {norm}");
+            tracing::info!(target: "orch", champion = %norm, "in-game champion pinned (manual override)");
             emit_overlay_champion(Some(norm));
             refresh_client_state_champion();
         }
         None => {
-            println!("[override] in-game champion override cleared");
+            tracing::info!(target: "orch", "in-game champion override cleared");
             clear_champion_override();
         }
     }
@@ -1117,7 +1161,16 @@ fn get_settings() -> settings::Settings {
 /// Persist new settings (and update the in-memory global the loops read live).
 #[tauri::command]
 fn set_settings(app: tauri::AppHandle, settings: settings::Settings) {
+    // The log level is live-reloadable, so honour it here too rather than only in
+    // log_set_filter - otherwise a settings write from anywhere else would persist a level that
+    // doesn't take effect until the next start.
+    let filter = settings.log_filter.clone();
     crate::settings::save(&app, settings);
+    if !filter.trim().is_empty() && filter != log::filter_string() {
+        if let Err(e) = log::set_filter(&filter) {
+            tracing::warn!(target: "settings", error = %e, filter, "ignoring invalid log filter");
+        }
+    }
 }
 
 /// The persisted overlay layout (pinned in-game modules + positions). The overlay reads this on mount.
@@ -1218,6 +1271,12 @@ fn mh_force_sync() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // FIRST, before anything that can fail. Everything below - the env var, the builder, the
+    // whole setup hook - is now covered by the log and the panic hook. The logger this replaced
+    // only opened its file once the overlay tracker started at the end of `setup()`, so a
+    // startup failure left no file at all, which is the bug that motivated this module.
+    log::init();
+
     // Disable Chromium's native window occlusion detection for our WebView2 windows. When a
     // foreground borderless/fullscreen game shares the monitor, that heuristic marks the
     // transparent always-on-top overlay as "occluded" and halts its renderer - the window stays
@@ -1250,7 +1309,7 @@ pub fn run() {
          --disable-backgrounding-occluded-windows",
     );
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -1271,7 +1330,14 @@ pub fn run() {
             get_overlay_layout,
             set_overlay_layout,
             overlay::overlay_set_hit_rects,
-            overlay::overlay_page_log,
+            overlay::overlay_heartbeat,
+            log::frontend::app_log_batch,
+            log::commands::log_status,
+            log::commands::log_set_filter,
+            log::commands::log_tail,
+            log::commands::log_viewer_set_open,
+            log::commands::log_open_dir,
+            log::commands::export_diagnostics,
             elevation::get_elevation_status,
             elevation::restart_elevated,
             mh_status,
@@ -1285,17 +1351,35 @@ pub fn run() {
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
             settings::load(app.handle()); // hydrate the global before the loops below start reading it
-            // Honor the remembered "start as administrator" choice before anything else spins up
-            // (relaunches elevated + exits; a declined UAC falls through to a normal run).
-            #[cfg(windows)]
-            elevation::auto_elevate_on_startup(app.handle());
+            // Now that settings exist, refine the startup log filter and start the viewer pump.
+            log::init_late(app.handle(), &settings::get().log_filter);
             settings::load_layout(app.handle()); // hydrate the overlay layout the overlay reads on mount
-            // Open the local match-history store before spawning its sync task (which needs it).
+
+            // Open the local match-history store BEFORE anything that can pump the Windows
+            // message queue - which means before the elevation relaunch below.
+            //
+            // The main window's webview already exists by the time `setup` runs, and its page is
+            // loading. `ShellExecuteW("runas")` pumps messages while the UAC dialog is up, so
+            // queued IPC calls get dispatched mid-setup: the profile page's `mh_status` lands
+            // here, reaches `store::db()`, and used to panic straight into a Win32 window proc -
+            // an unwind across the C ABI, which aborts. That was v0.10.0 closing instantly for
+            // anyone with "start as administrator" on.
+            //
             // A failure here (unwritable data dir) degrades to an in-memory store - the mh_*
             // commands are registered unconditionally, so `db()` must always be initialized.
             if let Err(e) = store::init(app.handle()) {
-                eprintln!("[mh] store init failed ({e}); using in-memory store");
+                tracing::error!(target: "mh::store", error = %e, "store init failed; falling back to a NON-PERSISTENT in-memory store");
                 store::init_memory();
+            }
+
+            // Honor the remembered "start as administrator" choice before the loops spin up
+            // (relaunches elevated + exits; a declined UAC falls through to a normal run).
+            #[cfg(windows)]
+            if elevation::auto_elevate_on_startup(app.handle()) {
+                // The elevated instance is starting and this process is on its way out. Stop
+                // here rather than spawning tasks and windows we are about to throw away.
+                tracing::info!(target: "boot", "setup stopped early: handing off to the elevated instance");
+                return Ok(());
             }
             tauri::async_runtime::spawn(match_sync::run(app.handle().clone()));
             tauri::async_runtime::spawn(orchestrate());
@@ -1311,6 +1395,10 @@ pub fn run() {
                     if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                         #[cfg(windows)]
                         wgc::stop();
+                        // Flush here as well as on RunEvent::Exit: `handle.exit` can reach
+                        // `process::exit`, which runs no destructors, and the last lines before a
+                        // shutdown are often the interesting ones.
+                        log::shutdown();
                         handle.exit(0);
                     }
                 });
@@ -1323,17 +1411,33 @@ pub fn run() {
                 // the active window).
                 match overlay::open_overlay(app.handle()) {
                     Ok(_) => overlay::start_tracker(app.handle().clone()),
-                    Err(e) => eprintln!("[overlay] failed to create overlay webview: {e}"),
+                    Err(e) => tracing::error!(target: "overlay", error = %e, "failed to create the overlay webview - there will be no overlay this run"),
                 }
                 // Automatic augment detection: scans whenever the in-game/debug overlay is shown.
                 #[cfg(windows)]
                 {
                     let h = app.handle().clone();
-                    std::thread::spawn(move || auto_scan_loop(h));
+                    let _ = std::thread::Builder::new()
+                        .name("lantern-autoscan".into())
+                        .spawn(move || auto_scan_loop(h));
                 }
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!());
+
+    // `.expect(...)` here used to be the app's last word, and in a release build - no console -
+    // it was no word at all. Log the failure and get it on disk before the process ends.
+    match app {
+        Ok(app) => app.run(|_handle, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                log::shutdown();
+            }
+        }),
+        Err(e) => {
+            tracing::error!(target: "boot", error = %e, "failed to build the Tauri application");
+            log::flush_blocking(std::time::Duration::from_secs(3));
+            std::process::exit(1);
+        }
+    }
 }

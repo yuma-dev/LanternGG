@@ -92,15 +92,17 @@ pub fn hide() {
 fn ensure_created() {
     INIT.call_once(|| {
         let (tx, rx) = std::sync::mpsc::channel::<isize>();
-        std::thread::spawn(move || pump_thread(tx));
+        let _ = std::thread::Builder::new()
+            .name("lantern-flipbreak-pump".into())
+            .spawn(move || pump_thread(tx));
         // Wait (briefly) for the window so the first show_at can position it. 0 on failure/timeout.
         let v = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(0);
         HWND_VAL.store(v, Ordering::Relaxed);
         if v == 0 {
-            crate::overlay::dlog("[flipbreak] window creation FAILED");
+            tracing::error!(target: "flipbreak", "window creation FAILED");
         } else {
             let (w, h) = debug_size();
-            crate::overlay::dlog(&format!("[flipbreak] created (debug size {w}x{h})"));
+            tracing::info!(target: "flipbreak", w, h, "created (debug size)");
         }
     });
 }

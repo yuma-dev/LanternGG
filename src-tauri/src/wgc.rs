@@ -98,7 +98,7 @@ pub fn start() {
     let monitor = match Monitor::primary() {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("[wgc] no primary monitor: {e}");
+            tracing::error!(target: "capture", error = %e, "wgc: no primary monitor");
             return;
         }
     };
@@ -114,10 +114,10 @@ pub fn start() {
     );
     match Handler::start_free_threaded(settings) {
         Ok(ctl) => {
-            println!("[wgc] primary-monitor capture started");
+            tracing::info!(target: "capture", "wgc: primary-monitor capture started");
             *guard = Some(ctl);
         }
-        Err(e) => eprintln!("[wgc] capture failed to start: {e}"),
+        Err(e) => tracing::error!(target: "capture", error = %e, "wgc: capture failed to start"),
     }
 }
 
@@ -126,7 +126,7 @@ pub fn stop() {
     if let Ok(mut guard) = control().lock() {
         if let Some(ctl) = guard.take() {
             let _ = ctl.stop();
-            println!("[wgc] primary-monitor capture stopped");
+            tracing::info!(target: "capture", "wgc: primary-monitor capture stopped");
         }
     }
 }

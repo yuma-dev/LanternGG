@@ -33,6 +33,10 @@ pub struct Settings {
     /// as administrator - UIPI otherwise hides key-state and blocks capture while the elevated
     /// game has focus, killing Tab-hold and the augment scanner. See elevation.rs.
     pub run_as_admin: bool,
+    /// `EnvFilter` directives for the log, e.g. `info`, `debug`, `overlay=trace,mh=debug`.
+    /// Applied at startup and live-reloadable from the Diagnostics panel. The `LANTERN_LOG` env
+    /// var wins at startup when set. See log/mod.rs.
+    pub log_filter: String,
 }
 
 impl Default for Settings {
@@ -47,6 +51,7 @@ impl Default for Settings {
             overlay_in_game: true,
             auto_scan_augments: true,
             run_as_admin: false,
+            log_filter: "info".into(),
         }
     }
 }
@@ -127,9 +132,9 @@ pub fn load_layout(app: &tauri::AppHandle) {
                     if let Ok(mut g) = layout_cell().lock() {
                         *g = l;
                     }
-                    println!("[settings] loaded {}", p.display());
+                    tracing::info!(target: "settings", path = %p.display(), "loaded overlay layout");
                 }
-                Err(e) => println!("[settings] overlay layout parse failed ({e}); using defaults"),
+                Err(e) => tracing::warn!(target: "settings", error = %e, "overlay layout parse failed; using defaults"),
             }
         }
     }
@@ -142,13 +147,20 @@ pub fn save_layout(app: &tauri::AppHandle, l: OverlayLayout) {
     }
     if let Some(p) = layout_file_path(app) {
         if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                tracing::warn!(target: "settings", error = %e, dir = %dir.display(), "could not create config dir");
+            }
         }
         match serde_json::to_string_pretty(&l) {
+            // The WRITE was the unchecked one: a read-only config dir meant the layout silently
+            // failed to persist forever, while the only logged failure (serialize) is the one
+            // thing that cannot happen.
             Ok(txt) => {
-                let _ = std::fs::write(&p, txt);
+                if let Err(e) = std::fs::write(&p, txt) {
+                    tracing::error!(target: "settings", error = %e, path = %p.display(), "overlay layout write FAILED - changes will not persist");
+                }
             }
-            Err(e) => println!("[settings] overlay layout serialize failed: {e}"),
+            Err(e) => tracing::error!(target: "settings", error = %e, "overlay layout serialize failed"),
         }
     }
 }
@@ -160,9 +172,9 @@ pub fn load(app: &tauri::AppHandle) {
             match serde_json::from_str::<Settings>(&txt) {
                 Ok(s) => {
                     set_inner(s);
-                    println!("[settings] loaded {}", p.display());
+                    tracing::info!(target: "settings", path = %p.display(), "loaded settings");
                 }
-                Err(e) => println!("[settings] parse failed ({e}); using defaults"),
+                Err(e) => tracing::warn!(target: "settings", error = %e, "settings parse failed; using defaults"),
             }
         }
     }
@@ -173,13 +185,17 @@ pub fn save(app: &tauri::AppHandle, s: Settings) {
     set_inner(s.clone());
     if let Some(p) = file_path(app) {
         if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                tracing::warn!(target: "settings", error = %e, dir = %dir.display(), "could not create config dir");
+            }
         }
         match serde_json::to_string_pretty(&s) {
             Ok(txt) => {
-                let _ = std::fs::write(&p, txt);
+                if let Err(e) = std::fs::write(&p, txt) {
+                    tracing::error!(target: "settings", error = %e, path = %p.display(), "settings write FAILED - changes will not persist");
+                }
             }
-            Err(e) => println!("[settings] serialize failed: {e}"),
+            Err(e) => tracing::error!(target: "settings", error = %e, "settings serialize failed"),
         }
     }
 }

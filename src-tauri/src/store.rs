@@ -32,21 +32,98 @@ pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
     conn.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
     DB.set(Mutex::new(conn))
         .map_err(|_| "store already initialized".to_string())?;
-    println!("[mh] store at {}", path.display());
+    tracing::info!(target: "mh::store", path = %path.display(), "opened");
     Ok(())
 }
 
 /// Fallback when the on-disk DB can't open (unwritable data dir): an in-memory store, so the
 /// registered mh_* commands stay functional (non-persistent) instead of panicking in `db()`.
 pub fn init_memory() {
-    if let Ok(conn) = Connection::open_in_memory() {
-        let _ = conn.execute_batch(SCHEMA);
-        let _ = DB.set(Mutex::new(conn));
+    // Both failures here used to be swallowed, which left the OnceLock empty and made `db()`
+    // panic later with "store::init must run before any store access" - a message that points at
+    // the wrong problem entirely. Say what actually happened, while it happens.
+    match Connection::open_in_memory() {
+        Ok(conn) => {
+            if let Err(e) = conn.execute_batch(SCHEMA) {
+                tracing::error!(target: "mh::store", error = %e, "in-memory schema creation failed");
+            }
+            if DB.set(Mutex::new(conn)).is_err() {
+                tracing::warn!(target: "mh::store", "in-memory fallback skipped: a store is already open");
+            } else {
+                tracing::warn!(target: "mh::store", "using a NON-PERSISTENT in-memory store; match history will not survive a restart");
+            }
+        }
+        Err(e) => tracing::error!(
+            target: "mh::store",
+            error = %e,
+            "in-memory fallback FAILED - every mh_* command will panic on first use"
+        ),
     }
 }
 
+/// The open connection, or a last-resort in-memory one.
+///
+/// This used to be `DB.get().expect("store::init must run before any store access")`, and that
+/// expect aborted the app in the field: Windows pumps the message queue inside
+/// `ShellExecuteW`, so a webview IPC call reached an mh_* command before `setup` had opened the
+/// store, and the unwind crossed a Win32 window proc. Ordering in `lib.rs::run` is the real fix;
+/// this makes the failure mode "one degraded run, loudly logged" instead of "the app dies".
 fn db() -> &'static Mutex<Connection> {
-    DB.get().expect("store::init must run before any store access")
+    DB.get_or_init(|| {
+        tracing::error!(
+            target: "mh::store",
+            "store accessed BEFORE store::init - falling back to a non-persistent in-memory \
+             store for this run. This is an ordering bug in setup, not a user problem."
+        );
+        // `open_in_memory` allocates a page cache and nothing else; if it fails the process is
+        // out of memory and there is no meaningful recovery left.
+        let conn = Connection::open_in_memory().expect("sqlite in-memory connection");
+        if let Err(e) = conn.execute_batch(SCHEMA) {
+            tracing::error!(target: "mh::store", error = %e, "emergency in-memory schema failed");
+        }
+        Mutex::new(conn)
+    })
+}
+
+/// Row counts per table, for the diagnostics export. Counts answer "did sync ever run, and did
+/// it find anything?" without shipping the user's match database.
+///
+/// Returns an `initialized: false` marker rather than panicking if the store never opened - this
+/// runs on the export path, which must work even when the thing it is diagnosing is broken.
+pub fn counts() -> serde_json::Value {
+    let Some(db) = DB.get() else {
+        return serde_json::json!({ "initialized": false });
+    };
+    let Ok(conn) = db.lock() else {
+        return serde_json::json!({ "initialized": true, "error": "connection mutex poisoned" });
+    };
+    let mut out = serde_json::Map::new();
+    out.insert("initialized".into(), true.into());
+    for table in ["accounts", "matches", "participants", "meta"] {
+        let n: Result<i64, _> =
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0));
+        match n {
+            Ok(n) => out.insert(table.into(), n.into()),
+            Err(e) => out.insert(table.into(), serde_json::Value::String(e.to_string())),
+        };
+    }
+    serde_json::Value::Object(out)
+}
+
+/// Degrade a failed read to an empty result, but say so first.
+///
+/// Every read query in this file ends in `unwrap_or_default()`, which turns a SQL error into an
+/// empty result set - so a corrupt database, a locked file, or a schema mismatch renders in the
+/// UI as "you have no matches", identical to a brand new account. The fallback is right (the
+/// profile must not crash), the silence was not.
+fn sql_empty<T: Default>(what: &str, e: rusqlite::Error) -> T {
+    tracing::error!(
+        target: "mh::store",
+        error = %e,
+        query = what,
+        "read FAILED; degrading to an empty result - the UI will look like there is no data"
+    );
+    T::default()
 }
 
 const SCHEMA: &str = r#"
@@ -350,7 +427,7 @@ pub fn non_full_games(owner: &str) -> Vec<i64> {
     let rows = stmt
         .query_map(params![owner], |r| r.get::<_, i64>(0))
         .map(|it| it.filter_map(|x| x.ok()).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .unwrap_or_else(|e| sql_empty("non_full_games", e));
     rows
 }
 
@@ -553,7 +630,7 @@ pub fn matches(owner: &str, offset: i64, limit: i64, queue_id: Option<i64>) -> M
             ))
         })
         .map(|it| it.filter_map(|x| x.ok()).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .unwrap_or_else(|e| sql_empty("matches_page_heads", e));
 
     let mut out = Vec::with_capacity(heads.len());
     for (game_id, queue_id, mode, created, dur, ver, detail) in heads {
@@ -566,7 +643,7 @@ pub fn matches(owner: &str, offset: i64, limit: i64, queue_id: Option<i64>) -> M
         let parts: Vec<MhParticipant> = pstmt
             .query_map(params![game_id, owner], row_to_participant)
             .map(|it| it.filter_map(|x| x.ok()).collect())
-            .unwrap_or_default();
+            .unwrap_or_else(|e| sql_empty("matches_page_participants", e));
         // `me` = the self row; fall back to the first participant so `me` is never absent.
         let me = parts
             .iter()
@@ -699,7 +776,7 @@ pub fn teammates(owner: &str, limit: i64) -> Vec<MhTeammate> {
             ))
         })
         .map(|it| it.filter_map(|x| x.ok()).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .unwrap_or_else(|e| sql_empty("teammates", e));
 
     let mut out = Vec::with_capacity(base.len());
     for (puuid, riot_id, games, wins, last_ms) in base {
@@ -765,7 +842,7 @@ pub fn augment_stats(owner: &str) -> Vec<MhAugmentStat> {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, i64>(2)?))
         })
         .map(|it| it.filter_map(|x| x.ok()).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .unwrap_or_else(|e| sql_empty("augment_stats", e));
 
     use std::collections::HashMap;
     let mut agg: HashMap<i64, MhAugmentStat> = HashMap::new();
@@ -856,7 +933,7 @@ pub fn champion_stats(owner: &str, queue_id: Option<i64>) -> Vec<MhChampStat> {
         })
     })
     .map(|it| it.filter_map(|x| x.ok()).collect())
-    .unwrap_or_default()
+    .unwrap_or_else(|e| sql_empty("champion_stats", e))
 }
 
 #[derive(Serialize)]

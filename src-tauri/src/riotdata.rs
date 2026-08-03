@@ -159,10 +159,12 @@ async fn fetch() -> Result<RiotData, String> {
         }
     }
 
-    println!(
-        "[riotdata] loaded ddragon {version}: {} champions, {} spells",
-        champ_slug_to_key.len(),
-        spell_name_to_key.len()
+    tracing::info!(
+        target: "data",
+        version = %version,
+        champions = champ_slug_to_key.len(),
+        spells = spell_name_to_key.len(),
+        "loaded ddragon"
     );
     Ok(RiotData {
         version,

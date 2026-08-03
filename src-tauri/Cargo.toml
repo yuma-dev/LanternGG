@@ -1,6 +1,6 @@
 [package]
 name = "tauri-app"
-version = "0.10.0"
+version = "0.10.1"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -34,6 +34,24 @@ tokio = { version = "1", features = ["time", "sync", "macros"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Local match-history store. `bundled` compiles SQLite in so there's no system dependency.
 rusqlite = { version = "0.32", features = ["bundled"] }
+# App-wide logging (see src/log/). Feature selection is deliberate:
+#  - no `ansi`: release has no console (windows_subsystem = "windows") and the log file must be
+#    plain text, so escape codes would be pure noise. Avoids the nu-ansi-term dep.
+#  - no `time`/`chrono`: the FormatTime trait itself is NOT feature-gated, so our own impl over
+#    the hand-rolled civil-date math in log/time.rs needs neither crate.
+#  - no `tracing-appender`: its io::Write::flush is a no-op with no blocking drain, and its
+#    WorkerGuard only flushes on Drop - which never runs for a static and is skipped by the
+#    process::exit Tauri reaches on every exit path. log/sink.rs does it properly.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = [
+    "std",
+    "fmt",
+    "registry",
+    "env-filter",
+    "smallvec",
+] }
+# One-click "Export diagnostics" bundle.
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 # Pinned to the versions Tauri 2.11 already resolves (see Cargo.lock) so the
@@ -65,4 +83,15 @@ windows = { version = "0.61", features = [
 # GPU screen capture (Windows.Graphics.Capture). Frames stay GPU-resident; we pull on demand.
 # Robust where GDI BitBlt returns black (hardware-accelerated / fullscreen games).
 windows-capture = "2"
+
+# NOTE: no `debug = 1` here, deliberately. It was tried in 0.10.0 to get readable panic
+# backtraces from users' machines and did not work: on Windows `Backtrace::force_capture()`
+# symbolicates through dbghelp, which needs the .pdb present at RUNTIME. The pdb is 64 MB against
+# a 4.9 MB installer, so shipping it is out - and without it our frames print as `<unknown>`
+# anyway, for 360 KB of installer growth.
+#
+# It costs us nothing that matters. The panic hook records `PanicHookInfo::location()`
+# separately, which is the file:line of the panic regardless of debug info, and system frames
+# still resolve from DLL export tables. That combination is what diagnosed the 0.10.0
+# instant-close crash: `src\store.rs:65` plus `ShellExecuteW` in the backtrace.
 

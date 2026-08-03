@@ -101,7 +101,7 @@ pub async fn probe_augments() {
         let Ok(resp) = c.get(format!("{BASE}/allgamedata")).send().await else { continue; };
         let Ok(text) = resp.text().await else { continue; };
         if !announced_ingame {
-            println!("[liveclient] in-game: /allgamedata reachable ({} bytes)", text.len());
+            tracing::info!(target: "ingame", bytes = text.len(), "probe: /allgamedata reachable");
             announced_ingame = true;
         }
 
@@ -110,7 +110,7 @@ pub async fn probe_augments() {
         let _ = std::fs::write(&out, &text);
 
         if has_augment {
-            println!("[liveclient] *** 'augment' FOUND in /allgamedata - dumping all endpoints ***");
+            tracing::info!(target: "ingame", "probe: 'augment' FOUND in /allgamedata - dumping all endpoints");
             for ep in guesses {
                 if let Ok(r) = c.get(format!("{BASE}{ep}")).send().await {
                     let status = r.status();
@@ -119,12 +119,17 @@ pub async fn probe_augments() {
                         .join("..")
                         .join(format!("dbg-liveclient-{}.json", ep.trim_start_matches('/')));
                     let _ = std::fs::write(&f, &body);
-                    println!("[liveclient]   {ep} -> {status} ({} bytes)", body.len());
+                    tracing::info!(target: "ingame", endpoint = ep, %status, bytes = body.len(), "probe");
                 }
             }
-            println!("[liveclient] dumps written to dbg-liveclient-*.json");
+            tracing::info!(target: "ingame", "probe: dumps written to dbg-liveclient-*.json");
         } else if announced_ingame {
-            println!("[liveclient] in-game, no 'augment' mention yet (waiting for augment-select round)…");
+            // 1500ms loop, so throttled: without this it is one line per tick, forever.
+            crate::info_every!(
+                std::time::Duration::from_secs(60),
+                target: "ingame",
+                "probe: in-game, no 'augment' mention yet (waiting for augment-select round)"
+            );
         }
     }
 }

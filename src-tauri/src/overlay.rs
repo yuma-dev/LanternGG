@@ -26,7 +26,7 @@ static DEBUG_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 
 pub fn set_debug(on: bool) {
     DEBUG_FULLSCREEN.store(on, Ordering::Relaxed);
-    println!("[overlay] debug full-screen mode {}", if on { "ON" } else { "off" });
+    tracing::info!(target: "overlay", on, "debug full-screen mode");
 }
 pub fn debug_on() -> bool {
     DEBUG_FULLSCREEN.load(Ordering::Relaxed)
@@ -40,95 +40,6 @@ fn set_game_shown(v: bool) {
 }
 pub fn game_overlay_active() -> bool {
     debug_on() || GAME_SHOWN.load(Ordering::Relaxed)
-}
-
-/// Append a diagnostic line to this run's overlay log (and stdout). Lets us debug "the overlay
-/// doesn't show" on machines we can't reach - the file shows whether League windows are found,
-/// the overlay is shown, monitor geometry, etc.
-///
-/// One file per app run, named by start time, kept permanently under
-/// `%APPDATA%\gg.lantern.app\logs` (pruned to the newest [`LOG_KEEP`]) - so a session that
-/// exhibited the bug can still be collected after the app was restarted.
-pub(crate) fn dlog(msg: &str) {
-    // UTC time-of-day prefix: freeze diagnosis is about GAPS between lines (heartbeats stopping,
-    // events never arriving), which an unstamped log can't show.
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let (h, m, s) = (secs % 86_400 / 3600, secs % 3600 / 60, secs % 60);
-    let line = format!("[{h:02}:{m:02}:{s:02}] {msg}");
-    println!("{line}");
-    use std::io::Write;
-    static PATH: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
-    let path = PATH.get_or_init(init_log_file);
-    if let Some(path) = path {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(f, "{line}");
-        }
-    }
-}
-
-const LOG_KEEP: usize = 20;
-
-/// Create `%APPDATA%\gg.lantern.app\logs`, prune old overlay logs, and pick this run's file name
-/// (UTC start time). Called once, lazily, from the first `dlog`.
-fn init_log_file() -> Option<std::path::PathBuf> {
-    let dir = std::path::PathBuf::from(std::env::var_os("APPDATA")?)
-        .join("gg.lantern.app")
-        .join("logs");
-    std::fs::create_dir_all(&dir).ok()?;
-
-    // Prune: keep the newest LOG_KEEP-1 existing logs (plus the one this run creates). Names sort
-    // chronologically, so lexicographic order is enough.
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        let mut logs: Vec<_> = entries
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with("overlay-") && n.ends_with(".log"))
-            })
-            .collect();
-        logs.sort();
-        for old in logs.iter().rev().skip(LOG_KEEP - 1) {
-            let _ = std::fs::remove_file(old);
-        }
-    }
-
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs();
-    Some(dir.join(format!("overlay-{}.log", utc_stamp(secs))))
-}
-
-/// `YYYYMMDD-HHMMSS` (UTC) from unix seconds - civil-date math, avoids pulling in chrono.
-fn utc_stamp(secs: u64) -> String {
-    let (days, rem) = (secs / 86_400, secs % 86_400);
-    let (h, m, s) = (rem / 3600, rem % 3600 / 60, rem % 60);
-    // Howard Hinnant's civil_from_days, shifted so the era starts on 0000-03-01.
-    let z = days as i64 + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let mth = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if mth <= 2 { y + 1 } else { y };
-    format!("{y:04}{mth:02}{d:02}-{h:02}{m:02}{s:02}")
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn utc_stamp_matches_known_dates() {
-        assert_eq!(super::utc_stamp(1_751_700_000), "20250705-072000");
-        assert_eq!(super::utc_stamp(951_847_200), "20000229-180000"); // leap day
-        assert_eq!(super::utc_stamp(0), "19700101-000000");
-    }
 }
 
 // Logical-pixel margins the overlay adds around the client rect: room for the logo that
@@ -167,26 +78,28 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Page-side diagnostics land in the same per-run log as the Rust side, interleaved by timestamp.
-/// Heartbeat messages ("hb ...") also feed the tracker's stall detector.
+/// The overlay page's liveness ping, on its OWN command rather than folded into the log batch.
+///
+/// This deliberately does not go through `app_log_batch`: liveness must be recorded the instant
+/// the page calls, and the frontend logger batches for up to 500ms. Piggybacking liveness on a
+/// buffered log channel is the same mistake as the page-side rate limit that once made the
+/// last-beat time go stale by up to 30s and produced a false STALL on game entry.
+///
+/// `detail` carries the rAF count, timer ticks and `visibilityState` - the evidence for which
+/// layer died when the overlay is up but frozen.
 #[tauri::command]
-pub fn overlay_page_log(msg: String) {
-    if msg.starts_with("hb") {
-        LAST_PAGE_HB_MS.store(now_ms(), Ordering::Relaxed);
-        if PAGE_HB_STALLED.swap(false, Ordering::Relaxed) {
-            dlog("[page] heartbeat RESUMED");
-        }
-        // The page beats every ~3s for its whole life so the stall detector always has a fresh
-        // baseline (rate-limiting on the page side made the last-beat time go stale by up to 30s
-        // and produced a false STALL on game entry). Write every beat while the game overlay is
-        // up - that's the evidence - but only 1-in-10 idle so idle logs stay small.
-        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        if !game_overlay_active() && n % 10 != 0 {
-            return;
-        }
+pub fn overlay_heartbeat(detail: String) {
+    LAST_PAGE_HB_MS.store(now_ms(), Ordering::Relaxed);
+    if PAGE_HB_STALLED.swap(false, Ordering::Relaxed) {
+        tracing::warn!(target: "overlay::page", "heartbeat RESUMED");
     }
-    dlog(&format!("[page] {msg}"));
+    // Every beat is recorded while the in-game overlay is up (that IS the evidence); idle beats
+    // are throttled, since the interesting fact when idle is only that they are still arriving.
+    if game_overlay_active() {
+        tracing::debug!(target: "overlay::page", "hb {detail}");
+    } else {
+        crate::debug_every!(Duration::from_secs(30), target: "overlay::page", "hb {}", detail);
+    }
 }
 
 /// Create the overlay window (hidden until the tracker shows it over the client).
@@ -256,7 +169,14 @@ pub fn start_tracker(_app: AppHandle) {}
 
 #[cfg(windows)]
 pub fn start_tracker(app: AppHandle) {
-    std::thread::spawn(move || tracker_loop(app));
+    // Named so `with_thread_names(true)` makes interleaved lines from the 16ms tracker, the 90ms
+    // scanner and the async tasks tellable apart at a glance.
+    let spawned = std::thread::Builder::new()
+        .name("lantern-overlay-tracker".into())
+        .spawn(move || tracker_loop(app));
+    if let Err(e) = spawned {
+        tracing::error!(target: "overlay", error = %e, "tracker thread failed to spawn - no overlay this run");
+    }
 }
 
 #[cfg(windows)]
@@ -299,13 +219,14 @@ fn tracker_loop(app: AppHandle) {
         }
     }
 
-    dlog(&format!(
-        "[overlay] tracker start - overlay webview present={}, self_hwnds={}",
-        app.get_webview_window(OVERLAY_LABEL).is_some(),
-        self_hwnds.len()
-    ));
-    dlog_env();
-    dlog_webview_args_later();
+    tracing::info!(
+        target: "overlay",
+        webview_present = app.get_webview_window(OVERLAY_LABEL).is_some(),
+        self_hwnds = self_hwnds.len(),
+        "tracker start"
+    );
+    log_env();
+    log_webview_args_later();
     let mut last_game_diag = Instant::now() - Duration::from_secs(60);
     let mut last_hb_check = Instant::now();
 
@@ -328,10 +249,11 @@ fn tracker_loop(app: AppHandle) {
             if game_overlay_active() && last != 0 {
                 let age_ms = now_ms().saturating_sub(last);
                 if age_ms > 10_000 && !PAGE_HB_STALLED.swap(true, Ordering::Relaxed) {
-                    dlog(&format!(
-                        "[page] heartbeat STALLED - last beat {:.1}s ago (page JS frozen or invoke path dead; Rust alive)",
-                        age_ms as f64 / 1000.0
-                    ));
+                    tracing::warn!(
+                        target: "overlay::page",
+                        last_beat_s = age_ms as f64 / 1000.0,
+                        "heartbeat STALLED - page JS frozen or the invoke path is dead; Rust is alive"
+                    );
                 }
             }
         }
@@ -347,7 +269,7 @@ fn tracker_loop(app: AppHandle) {
                 if breaker_at != Some(bpos) {
                     crate::flipbreak::show_debug_at(bpos.0, bpos.1);
                     breaker_at = Some(bpos);
-                    dlog(&format!("[flipbreak] debug square shown at ({},{})", bpos.0, bpos.1));
+                    tracing::info!(target: "flipbreak", x = bpos.0, y = bpos.1, "debug square shown");
                 }
             }
             if let Some(r) = primary_monitor_rect() {
@@ -363,7 +285,7 @@ fn tracker_loop(app: AppHandle) {
                     let _ = overlay.show();
                     let _ = overlay.set_always_on_top(true);
                     shown = true;
-                    dlog(&format!("[overlay] DEBUG full-screen: covering {ow}x{oh}"));
+                    tracing::info!(target: "overlay", w = ow, h = oh, "DEBUG full-screen: covering monitor");
                 } else if tick.is_multiple_of(64) {
                     let _ = overlay.set_always_on_top(true);
                 }
@@ -407,15 +329,18 @@ fn tracker_loop(app: AppHandle) {
         // Periodic state dump so a "the overlay never shows" report has something to read.
         if last_diag.elapsed() > Duration::from_secs(3) {
             last_diag = Instant::now();
-            dlog(&format!(
-                "[overlay] state: client_pids={} game_pids={} target={} ctx={} shown={} debug={}",
-                client_pids.len(),
-                game_pids.len(),
-                client.map(|h| format!("{:?}", h.0)).unwrap_or_else(|| "none".into()),
-                context,
+            // Debug level: this fires every 3s for the whole life of the process, so at the
+            // default level it would be most of the file. Raise to Verbose to get it back.
+            tracing::debug!(
+                target: "overlay",
+                client_pids = client_pids.len(),
+                game_pids = game_pids.len(),
+                target_hwnd = client.map(|h| format!("{:?}", h.0)).unwrap_or_else(|| "none".into()),
+                ctx = context,
                 shown,
-                debug_on()
-            ));
+                debug = debug_on(),
+                "state"
+            );
         }
 
         // Deeper in-game diagnostics (every 10s): both windows' rects/styles/cloak state and
@@ -424,7 +349,7 @@ fn tracker_loop(app: AppHandle) {
         if context == "game" && last_game_diag.elapsed() > Duration::from_secs(10) {
             if let Some(g) = client {
                 last_game_diag = Instant::now();
-                dlog_game_diag(&overlay, g);
+                log_game_diag(&overlay, g);
             }
         }
 
@@ -447,7 +372,7 @@ fn tracker_loop(app: AppHandle) {
                     client = Some(h);
                     context = "game";
                     target_pids = game_pids.clone();
-                    dlog(&format!("[overlay] found GAME window {:?} (pids={:?})", h.0, game_pids));
+                    tracing::info!(target: "overlay", hwnd = ?h.0, pids = ?game_pids, "found GAME window");
                     crate::elevation::check_pids(&app, "game", &game_pids);
                     // Force League off Independent Flip so this always-on-top overlay actually
                     // composites over it (no-op after the first successful run). Takes effect on
@@ -463,7 +388,7 @@ fn tracker_loop(app: AppHandle) {
                     client = Some(h);
                     context = "client";
                     target_pids = client_pids.clone();
-                    dlog(&format!("[overlay] found client window {:?} (pids={:?})", h.0, client_pids));
+                    tracing::info!(target: "overlay", hwnd = ?h.0, pids = ?client_pids, "found client window");
                     // An elevated client means the game it launches will be elevated too - warn
                     // the user about the UIPI trap BEFORE they're in a match.
                     crate::elevation::check_pids(&app, "client", &client_pids);
@@ -553,8 +478,13 @@ fn tracker_loop(app: AppHandle) {
         // --- 3. Position + visibility ---
         let geom = (ox, oy, ow, oh);
         if last_geom != Some(geom) {
-            let _ = overlay.set_position(PhysicalPosition::new(ox, oy));
-            let _ = overlay.set_size(PhysicalSize::new(ow.max(1) as u32, oh.max(1) as u32));
+            // "The overlay is in the wrong place" needs evidence too; edge-triggered, so no throttle.
+            if let Err(e) = overlay.set_position(PhysicalPosition::new(ox, oy)) {
+                tracing::warn!(target: "overlay", error = %e, x = ox, y = oy, "set_position() failed");
+            }
+            if let Err(e) = overlay.set_size(PhysicalSize::new(ow.max(1) as u32, oh.max(1) as u32)) {
+                tracing::warn!(target: "overlay", error = %e, w = ow, h = oh, "set_size() failed");
+            }
             last_geom = Some(geom);
         }
 
@@ -570,16 +500,33 @@ fn tracker_loop(app: AppHandle) {
                 .unwrap_or(false);
             let fg_changed = (fgw.0 as isize) != last_fgw;
             if !shown || !os_visible {
-                let _ = overlay.show();
-                let _ = overlay.set_always_on_top(true);
+                // These two are the calls whose failure would explain "the overlay never shows",
+                // and they were unchecked through the entire freeze investigation - the code
+                // compensated by re-reading IsWindowVisible instead of asking why. Throttled
+                // because if they fail once at 16ms they will fail every tick.
+                if let Err(e) = overlay.show() {
+                    crate::warn_every!(Duration::from_secs(10), target: "overlay", error = %e, "show() failed");
+                }
+                if let Err(e) = overlay.set_always_on_top(true) {
+                    crate::warn_every!(Duration::from_secs(10), target: "overlay", error = %e, "set_always_on_top() failed");
+                }
                 // Re-assert NOACTIVATE/TOOLWINDOW: WebView2/Tauri can clobber the ex-style bits we
                 // set at creation (seen in the wild: exstyle without them → a card click steals
                 // focus from the game and the overlay hides itself).
                 set_overlay_exstyle(&overlay);
                 if shown {
-                    dlog("[overlay] re-shown (OS had hidden it)");
+                    // THE line that produced 71,120 of 71,752 lines in one 23-minute log. On a
+                    // machine where something keeps hiding our window we re-show it every tick,
+                    // and at 16ms that is ~60/second forever. Throttled to one line per 30s
+                    // carrying a `skipped` count, which is a rate - strictly more useful than the
+                    // flood, and it no longer buries everything else.
+                    crate::info_every!(
+                        Duration::from_secs(30),
+                        target: "overlay",
+                        "re-shown (OS had hidden it)"
+                    );
                 } else {
-                    dlog(&format!("[overlay] shown over client {cw}x{ch} @ ({cl},{ct})"));
+                    tracing::info!(target: "overlay", w = cw, h = ch, x = cl, y = ct, "shown over client");
                 }
                 shown = true;
             } else if fg_changed || tick.is_multiple_of(16) {
@@ -596,7 +543,7 @@ fn tracker_loop(app: AppHandle) {
                 let n = GetClassNameW(fgw, &mut cls).max(0) as usize;
                 format!("fg_class={:?} fg_pid={fg_pid}", String::from_utf16_lossy(&cls[..n]))
             };
-            dlog(&format!("[overlay] hidden (client not active; {fg_desc})"));
+            tracing::info!(target: "overlay", "hidden (client not active; {fg_desc})");
         }
         last_fgw = fgw.0 as isize;
         // Let the auto-scan loop know the in-game overlay is up (only in game context).
@@ -611,13 +558,13 @@ fn tracker_loop(app: AppHandle) {
             if breaker_at != Some(pos) {
                 crate::flipbreak::show_at(pos.0, pos.1);
                 if breaker_at.is_none() {
-                    dlog(&format!("[flipbreak] shown at ({},{})", pos.0, pos.1));
+                    tracing::info!(target: "flipbreak", x = pos.0, y = pos.1, "shown");
                 }
                 breaker_at = Some(pos);
             }
         } else if breaker_at.take().is_some() {
             crate::flipbreak::hide();
-            dlog("[flipbreak] hidden");
+            tracing::info!(target: "flipbreak", "hidden");
         }
 
         // Tell the page where the client sits inside the overlay (logical px).
@@ -672,18 +619,24 @@ fn interact_tick(
     // --- In-game hotkeys (observe-only): Tab=hold-to-interact, F8=scan ---
     let tab = crate::hotkeys::tab_down();
     if tab != *last_tab {
-        let _ = app.emit("overlay-interact", json!({ "active": tab }));
+        // If this emit fails the page never learns Tab was held, which is indistinguishable
+        // from "the key was never seen" unless we say so here.
+        if let Err(e) = app.emit("overlay-interact", json!({ "active": tab })) {
+            tracing::warn!(target: "overlay", error = %e, "emit overlay-interact failed");
+        }
         // Emit-side record (in game only - on the desktop Tab fires constantly). Pairs with the
         // page's "tab held=" receipt line: emit without receipt = event path dead, no emit at
         // all = the key poll/tracker never saw the press.
         if context == "game" {
-            dlog(&format!("[hotkeys] tab held={tab} (emitted)"));
+            tracing::debug!(target: "hotkeys", held = tab, "tab (emitted)");
         }
         *last_tab = tab;
     }
     if context == "game" && crate::hotkeys::take_scan_request() {
-        dlog("[hotkeys] F8 scan request (emitted)");
-        let _ = app.emit("overlay-scan-request", json!({}));
+        tracing::info!(target: "hotkeys", "F8 scan request (emitted)");
+        if let Err(e) = app.emit("overlay-scan-request", json!({})) {
+            tracing::warn!(target: "overlay", error = %e, "emit overlay-scan-request failed");
+        }
     }
 
     // --- Click-through toggle from cursor position vs the page's card rects ---
@@ -713,7 +666,17 @@ fn interact_tick(
         };
     // interactive over a card, click-through everywhere else
     if inside == *ignoring {
-        let _ = overlay.set_ignore_cursor_events(!inside);
+        // A failure here leaves the transparent overlay eating every click in the gaps, which
+        // looks like the game has locked up. Worth a line.
+        if let Err(e) = overlay.set_ignore_cursor_events(!inside) {
+            crate::warn_every!(
+                Duration::from_secs(10),
+                target: "overlay",
+                error = %e,
+                click_through = !inside,
+                "set_ignore_cursor_events() failed"
+            );
+        }
         *ignoring = !inside;
     }
 }
@@ -723,11 +686,14 @@ fn interact_tick(
 /// "Optimizations for windowed games"). All of these vary per machine and are the usual suspects
 /// when the overlay shows on one PC and not another.
 #[cfg(windows)]
-fn dlog_env() {
-    let os = sysinfo::System::long_os_version().unwrap_or_else(|| "?".into());
-    let build = sysinfo::System::kernel_version().unwrap_or_else(|| "?".into());
-    let wv = tauri::webview_version().unwrap_or_else(|_| "?".into());
-    dlog(&format!("[env] os={os} build={build} webview2={wv}"));
+fn log_env() {
+    tracing::info!(
+        target: "env",
+        os = %sysinfo::System::long_os_version().unwrap_or_else(|| "?".into()),
+        build = %sysinfo::System::kernel_version().unwrap_or_else(|| "?".into()),
+        webview2 = %tauri::webview_version().unwrap_or_else(|_| "?".into()),
+        "system"
+    );
     for (what, key, val) in [
         ("MPO override", r"HKLM\SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode"),
         (
@@ -737,17 +703,17 @@ fn dlog_env() {
         ),
     ] {
         let data = crate::fsopt::read_reg_value(key, val).unwrap_or_else(|| "<unset>".into());
-        dlog(&format!("[env] {what}: {val} = {data}"));
+        tracing::info!(target: "env", setting = val, value = %data, "{what}");
     }
     // The UIPI trap, caught at startup: Riot/League set to "Run as administrator" while we're
     // not elevated kills Tab-hold + CV in game (key-state and capture are hidden from us).
-    dlog(&format!("[env] lantern elevated: {}", crate::elevation::is_elevated()));
+    tracing::info!(target: "env", elevated = crate::elevation::is_elevated(), "lantern elevation");
     let flagged = crate::elevation::admin_flagged_riot_apps();
     if flagged.is_empty() {
-        dlog("[env] no Riot/League exe flagged RUNASADMIN");
+        tracing::info!(target: "env", "no Riot/League exe flagged RUNASADMIN");
     } else {
         for f in &flagged {
-            dlog(&format!("[env] RUNASADMIN flagged: {f}"));
+            tracing::warn!(target: "env", exe = %f, "RUNASADMIN flagged");
         }
     }
 }
@@ -758,8 +724,8 @@ fn dlog_env() {
 /// occluded-window backgrounding); whether the runtime merged or dropped them can vary by
 /// WebView2 version, so the freeze investigation must trust only what the process really has.
 #[cfg(windows)]
-fn dlog_webview_args_later() {
-    std::thread::spawn(|| {
+fn log_webview_args_later() {
+    let spawned = std::thread::Builder::new().name("lantern-webview-args".into()).spawn(|| {
         std::thread::sleep(Duration::from_secs(8));
         use std::os::windows::process::CommandExt;
         let out = std::process::Command::new("powershell")
@@ -771,7 +737,7 @@ fn dlog_webview_args_later() {
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .output();
         let Ok(out) = out else {
-            dlog("[env] webview2 args: process query failed to launch");
+            tracing::warn!(target: "env", "webview2 args: process query failed to launch");
             return;
         };
         let text = String::from_utf8_lossy(&out.stdout);
@@ -783,17 +749,23 @@ fn dlog_webview_args_later() {
                 continue;
             }
             found = true;
-            dlog(&format!("[env] webview2 browser cmdline: {line}"));
-            dlog(&format!(
-                "[env] webview2 flags honored: occlusion-off={} no-backgrounding={}",
-                line.contains("CalculateNativeWinOcclusion"),
-                line.contains("disable-backgrounding-occluded-windows"),
-            ));
+            tracing::info!(target: "env", "webview2 browser cmdline: {line}");
+            tracing::info!(
+                target: "env",
+                occlusion_off = line.contains("CalculateNativeWinOcclusion"),
+                no_backgrounding = line.contains("disable-backgrounding-occluded-windows"),
+                "webview2 flags honored"
+            );
         }
         if !found {
-            dlog("[env] webview2 args: no browser process matched (query returned no gg.lantern.app line)");
+            tracing::warn!(
+                target: "env",
+                "webview2 args: no browser process matched (query returned no gg.lantern.app line)"
+            );
         }
     });
+    debug_assert!(spawned.is_ok(), "webview-args thread failed to spawn");
+    let _ = spawned;
 }
 
 /// In-game diagnostic: log the overlay and game windows' rects, ex-styles, visibility and DWM
@@ -801,7 +773,7 @@ fn dlog_webview_args_later() {
 /// above the higher one). "overlay ABOVE game but invisible on screen" = composition bypass
 /// (independent flip / MPO); "game ABOVE overlay" = z-order fight we can fix by raising harder.
 #[cfg(windows)]
-fn dlog_game_diag(overlay: &tauri::WebviewWindow, game: windows::Win32::Foundation::HWND) {
+fn log_game_diag(overlay: &tauri::WebviewWindow, game: windows::Win32::Foundation::HWND) {
     use windows::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -836,8 +808,8 @@ fn dlog_game_diag(overlay: &tauri::WebviewWindow, game: windows::Win32::Foundati
         )
     }
     unsafe {
-        dlog(&format!("[diag] overlay {}", describe(oh)));
-        dlog(&format!("[diag] game    {}", describe(game)));
+        tracing::debug!(target: "env", "diag overlay {}", describe(oh));
+        tracing::debug!(target: "env", "diag game    {}", describe(game));
     }
 
     // EnumWindows walks top-level windows in z-order (topmost band first): whichever of the two
@@ -882,11 +854,12 @@ fn dlog_game_diag(overlay: &tauri::WebviewWindow, game: windows::Win32::Foundati
         // Returns Err when the callback stops the walk early - that's the normal "found it" path.
         let _ = EnumWindows(Some(zcb), LPARAM(&mut z as *mut Z as isize));
     }
-    dlog(&format!(
-        "[diag] z-order: {}; large visible windows above it: [{}]",
-        z.verdict,
-        z.above.join(", ")
-    ));
+    tracing::debug!(
+        target: "env",
+        verdict = z.verdict,
+        above = %z.above.join(", "),
+        "diag z-order"
+    );
 }
 
 /// Work area (screen minus taskbar) of the monitor that `hwnd` is on.

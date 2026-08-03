@@ -1,15 +1,64 @@
 <script lang="ts">
   import { getVersion } from "@tauri-apps/api/app";
   import {
+    exportDiagnostics,
     getElevationStatus,
     getSettings,
+    logOpenDir,
+    logSetFilter,
+    logStatus,
     restartElevated,
     setSettings,
+    type LogStatus,
     type Settings,
   } from "../tauri";
   import { updater } from "../updater.svelte";
+  import LogViewer from "./LogViewer.svelte";
 
   let { onClose }: { onClose: () => void } = $props();
+
+  let logs = $state<LogStatus | null>(null);
+  let logsOpen = $state(false);
+  let exporting = $state(false);
+  let exported = $state<string | null>(null);
+  let diagErr = $state<string | null>(null);
+  logStatus()
+    .then((v) => (logs = v))
+    .catch(() => {});
+
+  // Goes through log_set_filter rather than the generic settings write: that command reloads the
+  // live filter as well as persisting it, so turning on Verbose takes effect immediately instead
+  // of at the next start. Restarting to raise the log level is how you lose the repro.
+  async function setLevel(val: string) {
+    if (!s) return;
+    diagErr = null;
+    saving = true;
+    try {
+      await logSetFilter(val);
+      s = { ...s, logFilter: val };
+      logs = await logStatus();
+    } catch (e) {
+      diagErr = String(e);
+    } finally {
+      saving = false;
+    }
+  }
+
+  // One button instead of a conversation. Collecting a log used to mean telling someone, over
+  // chat, to open %APPDATA%\gg.lantern.app\logs - a path that appeared in no UI string anywhere -
+  // and pick the right file out of twenty.
+  async function doExport() {
+    exporting = true;
+    diagErr = null;
+    exported = null;
+    try {
+      exported = await exportDiagnostics();
+    } catch (e) {
+      diagErr = String(e);
+    } finally {
+      exporting = false;
+    }
+  }
 
   let s = $state<Settings | null>(null);
   let saving = $state(false);
@@ -170,6 +219,54 @@
 
         <section>
           <div class="shead">
+            <div class="stitle">Diagnostics</div>
+            <div class="ssub">
+              Everything the app does is written to a log file. If something is wrong, export it
+              and send it over - it answers most questions without any back and forth.
+            </div>
+          </div>
+          <div class="upd">
+            <div class="rtext">
+              <div class="rlabel">
+                Detail level
+                {#if logs && logs.rateLimited > 0}
+                  <span class="badge" title="Repeated lines collapsed by the rate limiter">
+                    {logs.rateLimited} collapsed
+                  </span>
+                {/if}
+              </div>
+              <div class="rdesc">
+                Normal is enough for most problems. Verbose records far more and is what to switch
+                to when you are about to reproduce a bug.
+              </div>
+            </div>
+            <div class="seg">
+              {#each [["info", "Normal"], ["debug", "Verbose"], ["trace", "Everything"]] as [val, label] (val)}
+                <button
+                  class="segbtn"
+                  class:on={s.logFilter === val}
+                  onclick={() => setLevel(val)}>{label}</button
+                >
+              {/each}
+            </div>
+          </div>
+          <div class="upd">
+            <div class="rtext">
+              <div class="rlabel">Log file</div>
+              <div class="rdesc mono path">{logs?.file || "Loading…"}</div>
+              {#if diagErr}<div class="rerr">{diagErr}</div>{/if}
+              {#if exported}<div class="rok">Saved to {exported}</div>{/if}
+            </div>
+            <button class="upd-btn" onclick={() => (logsOpen = true)}>View logs</button>
+            <button class="upd-btn" onclick={() => logOpenDir()}>Open folder</button>
+            <button class="upd-btn cta" disabled={exporting} onclick={doExport}>
+              {exporting ? "Exporting…" : "Export"}
+            </button>
+          </div>
+        </section>
+
+        <section>
+          <div class="shead">
             <div class="stitle">Updates</div>
             <div class="ssub">LanternGG updates itself from GitHub: download, install, restart.</div>
           </div>
@@ -201,6 +298,10 @@
     {/if}
   </div>
 </div>
+
+{#if logsOpen}
+  <LogViewer onClose={() => (logsOpen = false)} />
+{/if}
 
 <style>
   .overlay {
@@ -344,6 +445,43 @@
     font-size: 11px;
     color: #e5616b;
     margin-top: 3px;
+  }
+  .rok {
+    font-size: 11px;
+    color: var(--green);
+    margin-top: 3px;
+    overflow-wrap: anywhere;
+  }
+  .path {
+    overflow-wrap: anywhere;
+    font-size: 10.5px;
+  }
+  .seg {
+    flex: none;
+    display: flex;
+    border: 1px solid var(--line-3);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .segbtn {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-3);
+    padding: 6px 10px;
+    border-right: 1px solid var(--line-3);
+    transition:
+      background 0.12s,
+      color 0.12s;
+  }
+  .segbtn:last-child {
+    border-right: none;
+  }
+  .segbtn:hover {
+    color: var(--text);
+  }
+  .segbtn.on {
+    background: rgba(63, 185, 130, 0.18);
+    color: var(--green);
   }
   .sw {
     flex: none;

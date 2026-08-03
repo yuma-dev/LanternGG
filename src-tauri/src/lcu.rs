@@ -18,7 +18,22 @@ pub struct Lockfile {
 /// Locate and parse the League client lockfile. Returns None if the client isn't running.
 pub fn discover() -> Option<Lockfile> {
     let path = lockfile_path()?;
-    let raw = std::fs::read_to_string(&path).ok()?;
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None, // client simply isn't running
+        Err(e) => {
+            // Permission denied here means the client is running elevated while we are not - the
+            // exact UIPI trap elevation.rs warns about, and previously invisible.
+            crate::warn_every!(
+                std::time::Duration::from_secs(60),
+                target: "lcu",
+                error = %e,
+                path = %path.display(),
+                "lockfile exists but cannot be read (elevated client while we are not?)"
+            );
+            return None;
+        }
+    };
     parse_lockfile(&raw)
 }
 
@@ -253,7 +268,16 @@ impl Lcu {
     /// client re-syncing a stale account set back onto disk as a duplicate of the file we write.
     pub async fn clear_item_sets(&self, summoner_id: i64) -> Result<(), String> {
         let path = format!("/lol-item-sets/v1/item-sets/{summoner_id}/sets");
-        let existing = self.get(&path).await.unwrap_or(Value::Null);
+        // A failed read degrades to Null -> no sets found -> the `kept.len() == all.len()`
+        // guard below skips the write, so nothing is clobbered. But it also means the prune
+        // silently did nothing, which is worth knowing when a stale set keeps coming back.
+        let existing = match self.get(&path).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(target: "lcu", error = %e, "reading existing item sets failed; skipping the prune");
+                Value::Null
+            }
+        };
         let all = existing.get("itemSets").and_then(|v| v.as_array()).cloned().unwrap_or_default();
         let kept: Vec<Value> = all
             .iter()

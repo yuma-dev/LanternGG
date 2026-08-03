@@ -114,23 +114,24 @@ static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// main window can show the banner.
 #[cfg(windows)]
 pub fn check_pids(app: &AppHandle, what: &str, pids: &std::collections::HashSet<u32>) {
-    use crate::overlay::dlog;
     use std::sync::atomic::Ordering;
     use tauri::Emitter;
 
     let me = is_elevated();
     let Some((pid, other)) = pids.iter().find_map(|&pid| pid_elevated(pid).map(|e| (pid, e))) else {
-        dlog(&format!("[env] elevation: lantern={me} {what}=? (query failed)"));
+        tracing::warn!(target: "elevation", lantern = me, what, "token query failed for every pid");
         return;
     };
-    dlog(&format!("[env] elevation: lantern={me} {what}={other} (pid {pid})"));
+    tracing::info!(target: "elevation", lantern = me, what, other, pid, "elevation");
     if other && !me {
         MISMATCH.store(true, Ordering::Relaxed);
-        dlog(&format!(
-            "[env] elevation MISMATCH - {what} is admin, we are not: Windows blocks our key-state \
+        tracing::warn!(
+            target: "elevation",
+            what,
+            "elevation MISMATCH - {what} is admin, we are not: Windows blocks our key-state \
              reads and window capture while it has focus (Tab-hold + CV dead). Fix: remove 'Run as \
              administrator' from Riot/League, or run LanternGG as administrator."
-        ));
+        );
         if !WARNED.swap(true, Ordering::Relaxed) {
             let _ = app.emit("elevation-warning", serde_json::json!({ "what": what }));
         }
@@ -163,7 +164,9 @@ fn relaunch_elevated(app: &AppHandle) -> Result<(), String> {
     };
     // ShellExecute contract: values > 32 mean success.
     if h.0 as isize > 32 {
-        crate::overlay::dlog("[env] relaunching elevated - exiting this instance");
+        tracing::info!(target: "elevation", "relaunching elevated - exiting this instance");
+        // The relaunch is a process exit; get what we have on disk first.
+        crate::log::flush_blocking(std::time::Duration::from_secs(2));
         app.exit(0);
         Ok(())
     } else {
@@ -198,13 +201,25 @@ pub fn restart_elevated(app: AppHandle) -> Result<(), String> {
 /// Startup hook: if the user chose "start as administrator" and we aren't, relaunch elevated
 /// (UAC prompt every start - that's the remembered choice). Declining the prompt falls through
 /// to a normal non-elevated run instead of locking the user out of the app.
+///
+/// Returns true when the elevated instance was launched and this process is exiting, so the
+/// caller can stop setting up a process that is about to die.
+///
+/// CAUTION for callers: `relaunch_elevated` goes through `ShellExecuteW`, which PUMPS THE
+/// WINDOWS MESSAGE QUEUE while the UAC dialog is up. Any queued webview IPC gets dispatched
+/// during that call, so every global a command can touch must already be initialized before this
+/// runs. See the ordering comment in `lib.rs::run`.
 #[cfg(windows)]
-pub fn auto_elevate_on_startup(app: &AppHandle) {
+pub fn auto_elevate_on_startup(app: &AppHandle) -> bool {
     if crate::settings::get().run_as_admin && !is_elevated() {
-        if let Err(e) = relaunch_elevated(app) {
-            crate::overlay::dlog(&format!(
-                "[env] start-as-admin is on but elevation failed ({e}) - continuing non-elevated"
-            ));
+        match relaunch_elevated(app) {
+            Ok(()) => return true,
+            Err(e) => tracing::warn!(
+                target: "elevation",
+                error = %e,
+                "start-as-admin is on but elevation failed - continuing non-elevated"
+            ),
         }
     }
+    false
 }

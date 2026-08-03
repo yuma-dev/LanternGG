@@ -1,7 +1,8 @@
 // Typed wrappers around the Tauri command + event bridge.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as rawInvoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { log } from "./log";
 import type {
   Build,
   ChampRef,
@@ -15,6 +16,29 @@ import type {
   MhTeammate,
   MhUpdate,
 } from "./types";
+
+// Every command in the app goes through here, which makes this the one place that can see IPC
+// failures. It matters because roughly thirty call sites across the app end in `.catch(() => {})`
+// - deliberately, so a backend hiccup can't break the UI - and the effect was that a broken
+// command produced no evidence anywhere. Now the swallow still happens, but the failure is on
+// record first.
+//
+// Slow calls are logged too: a command that suddenly takes seconds is the signature of the
+// backend blocking, which is exactly the class of bug the overlay freeze turned out to be.
+const SLOW_MS = 250;
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const started = performance.now();
+  try {
+    const out = await rawInvoke<T>(cmd, args);
+    const ms = Math.round(performance.now() - started);
+    if (ms >= SLOW_MS) log.debug("ipc", `${cmd} took ${ms}ms`);
+    return out;
+  } catch (e) {
+    log.error("ipc", `${cmd} failed:`, e);
+    throw e;
+  }
+}
 
 export interface BuildQuery {
   champion: string;
@@ -59,6 +83,8 @@ export interface Settings {
   autoScanAugments: boolean;
   // Relaunch elevated (UAC) on every start - the fix for League itself running as admin.
   runAsAdmin: boolean;
+  // EnvFilter directives for the log, e.g. "info" or "overlay=trace,mh=debug".
+  logFilter: string;
 }
 export const getSettings = () => invoke<Settings>("get_settings");
 export const setSettings = (settings: Settings) => invoke("set_settings", { settings });
@@ -143,10 +169,17 @@ export function onAugmentScan(cb: (s: AugmentScan) => void): Promise<UnlistenFn>
 export const setOverlayHitRects = (rects: [number, number, number, number][]) =>
   invoke("overlay_set_hit_rects", { rects });
 
-// Freeze diagnostics: page-side heartbeats/events, appended to the per-run overlay log so the
-// Rust and page timelines interleave. Fire-and-forget - never let logging throw into UI code.
-export const overlayPageLog = (msg: string) =>
-  invoke("overlay_page_log", { msg }).catch(() => {});
+// Freeze diagnostics: the overlay page's liveness ping.
+//
+// This is its OWN command rather than a log line, and it deliberately bypasses the batching in
+// log.ts: the Rust stall detector compares "now" against the last beat, so a beat delayed by up
+// to half a second of buffering would drift the baseline. A page-side rate limit on this exact
+// signal once produced a false STALL on game entry; batching would be the same mistake.
+//
+// Fire-and-forget through the raw bridge - never let diagnostics throw into UI code, and never
+// let a failed heartbeat produce an `ipc` error line every 3 seconds forever.
+export const overlayHeartbeat = (detail: string) =>
+  rawInvoke("overlay_heartbeat", { detail }).catch(() => {});
 
 // Bring the main companion window forward.
 export const showMainWindow = () => invoke("show_main_window");
@@ -194,6 +227,38 @@ export const mhForceSync = () => invoke<null>("mh_force_sync");
 
 export function onMatchHistoryUpdated(cb: (u: MhUpdate) => void): Promise<UnlistenFn> {
   return listen<MhUpdate>("match-history-updated", (e) => cb(e.payload));
+}
+
+// ----- Diagnostics: the log viewer, level control, and the export bundle -----
+export interface LogStatus {
+  filter: string; // active EnvFilter directives
+  file: string; // absolute path of the log part being written
+  dir: string; // log folder
+  rateLimited: number; // events dropped by the global backstop - a big number is itself a finding
+  streamEmitErrors: number; // failed viewer-stream emits (not logged, or it would feed back)
+}
+export interface LogLine {
+  seq: number;
+  text: string;
+}
+export interface LogPage {
+  lines: LogLine[];
+  firstSeq: number; // oldest line still retained - if your cursor is below it, you missed some
+  nextSeq: number;
+}
+
+export const logStatus = () => invoke<LogStatus>("log_status");
+/** Change the level live and persist it. Rejects with the parse error on bad directives. */
+export const logSetFilter = (directives: string) => invoke<null>("log_set_filter", { directives });
+export const logTail = (after?: number) => invoke<LogPage>("log_tail", { after: after ?? null });
+/** Gate the 200ms stream - the backend does not emit at all while the viewer is closed. */
+export const logViewerSetOpen = (open: boolean) => invoke<null>("log_viewer_set_open", { open });
+export const logOpenDir = () => invoke<null>("log_open_dir");
+/** Build the diagnostics zip, reveal it in Explorer, and return its path. */
+export const exportDiagnostics = () => invoke<string>("export_diagnostics");
+
+export function onLogLines(cb: (lines: LogLine[]) => void): Promise<UnlistenFn> {
+  return listen<LogLine[]>("log://lines", (e) => cb(e.payload));
 }
 
 // ----- Custom window controls (decorations are off) -----

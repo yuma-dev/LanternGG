@@ -14,13 +14,14 @@
     onAugmentScan,
     setOverlayHitRects,
     setOverlayDebug,
-    overlayPageLog,
+    overlayHeartbeat,
     showMainWindow,
     getOverlayLayout,
     setOverlayLayout,
     type OverlayTarget,
     type AugmentScan,
   } from "$lib/tauri";
+  import { log } from "$lib/log";
   import type { Build } from "$lib/types";
   import { tierColor, ABILITY_COLOR, RARITY_ACCENT } from "$lib/ui";
   import { augmentIcon } from "$lib/config";
@@ -400,11 +401,12 @@
     const timerId = setInterval(() => timerCount++, 500);
     let lastRaf = 0, lastTimer = 0, lastBeat = performance.now();
     const beat = () => {
-      // Every beat is SENT (Rust needs a fresh last-beat time for the stall detector; it
-      // rate-limits idle logging itself) - page-side skipping caused a false STALL on game entry.
+      // Every beat is SENT, unbatched, on its own command (Rust needs a fresh last-beat time for
+      // the stall detector; it throttles idle logging itself) - page-side skipping caused a false
+      // STALL on game entry, and buffering would reintroduce the same drift.
       const now = performance.now();
-      overlayPageLog(
-        `hb raf=${rafCount - lastRaf} timer=${timerCount - lastTimer} dt=${Math.round(now - lastBeat)}ms vis=${document.visibilityState} ctx=${context}`,
+      overlayHeartbeat(
+        `raf=${rafCount - lastRaf} timer=${timerCount - lastTimer} dt=${Math.round(now - lastBeat)}ms vis=${document.visibilityState} ctx=${context}`,
       );
       lastRaf = rafCount;
       lastTimer = timerCount;
@@ -412,9 +414,10 @@
     };
     const hbId = setInterval(beat, 3000);
     const lifeEvents = ["visibilitychange", "freeze", "resume", "pagehide", "pageshow"];
-    const onLife = (e: Event) => overlayPageLog(`event ${e.type} vis=${document.visibilityState}`);
+    const onLife = (e: Event) =>
+      log.info("overlay", `lifecycle ${e.type} vis=${document.visibilityState}`);
     for (const ev of lifeEvents) document.addEventListener(ev, onLife);
-    overlayPageLog(`page mounted vis=${document.visibilityState}`);
+    log.info("overlay", `page mounted vis=${document.visibilityState}`);
     return () => {
       cancelAnimationFrame(rafId);
       clearInterval(timerId);
@@ -458,20 +461,22 @@
       const k = `${t.present} ${t.context ?? "-"}`;
       if (k !== lastGeoKey) {
         lastGeoKey = k;
-        overlayPageLog(`target present=${t.present} ctx=${t.context ?? "-"}`);
+        log.info("overlay", `target present=${t.present} ctx=${t.context ?? "-"}`);
       }
     }).then((u) => unsubs.push(u));
     onOverlayInteract((a) => {
-      overlayPageLog(`tab held=${a}`);
+      // Receipt lines: emit-without-receipt is how we told "Rust never sent it" apart from
+      // "the page never got it" when Tab-hold died on one machine (it was UIPI).
+      log.info("overlay", `tab held=${a}`);
       tabHeld = a;
     }).then((u) => unsubs.push(u));
     onOverlayScanRequest(() => {
-      overlayPageLog("scan requested (F8)");
+      log.info("overlay", "scan requested (F8)");
       runScan();
     }).then((u) => unsubs.push(u));
     // Automatic detection - backend pushes scans as augment screens come and go.
     onAugmentScan((s) => {
-      overlayPageLog(`scan received present=${s.present} cards=${s.cards?.length ?? 0}`);
+      log.debug("overlay", `scan received present=${s.present} cards=${s.cards?.length ?? 0}`);
       scan = s;
       if (s.present) scanErr = null;
     }).then((u) => unsubs.push(u));

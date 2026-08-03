@@ -426,16 +426,31 @@ pub async fn run(app: AppHandle) {
         if cached.is_none() {
             cached = lcu::discover().and_then(|l| lcu::Lcu::connect(&l));
             if cached.is_none() {
-                CONNECTED.store(false, Ordering::Relaxed);
+                if CONNECTED.swap(false, Ordering::Relaxed) {
+                    tracing::info!(target: "mh::sync", "LCU connection lost; rediscovering");
+                }
+                // 2s loop: throttled, or a closed client is one line every two seconds forever.
+                crate::debug_every!(
+                    Duration::from_secs(60),
+                    target: "mh::sync",
+                    "waiting for the League client (no lockfile, or it is unreadable)"
+                );
                 continue;
             }
+            tracing::info!(target: "mh::sync", "connected to the LCU");
         }
         let conn = cached.as_ref().unwrap();
 
         // Resolve the active account. On failure the client likely closed - drop + rediscover.
         let summoner = match conn.current_summoner().await {
             Ok(s) if s.get("puuid").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false) => s,
-            _ => {
+            // The error string was thrown away here, which is why "sync is stuck" was
+            // indistinguishable from "the client is closed".
+            other => {
+                match other {
+                    Ok(_) => tracing::debug!(target: "mh::sync", "current-summoner has no puuid yet (not logged in?)"),
+                    Err(e) => tracing::debug!(target: "mh::sync", error = %e, "current-summoner failed; reconnecting"),
+                }
                 cached = None;
                 CONNECTED.store(false, Ordering::Relaxed);
                 continue;
@@ -452,7 +467,16 @@ pub async fn run(app: AppHandle) {
         // of InProgress) - not on the state itself, which persists while the player sits on the
         // end-of-game screen and would re-run the fast path every pass. Checked before the head
         // sync so a just-finished game surfaces fastest.
-        let phase = conn.gameflow_phase().await.unwrap_or_default();
+        // unwrap_or_default turns an error into "", which silently suppresses the post-game
+        // fast path (the `last_phase == "InProgress"` transition can never be detected). Keep the
+        // behaviour, but say so.
+        let phase = match conn.gameflow_phase().await {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::debug!(target: "mh::sync", error = %e, "gameflow phase unavailable; post-game fast path may be skipped");
+                String::new()
+            }
+        };
         let post_game = phase != last_phase
             && (matches!(phase.as_str(), "PreEndOfGame" | "EndOfGame" | "WaitingForStats")
                 || last_phase == "InProgress");
@@ -480,7 +504,10 @@ pub async fn run(app: AppHandle) {
 async fn head_sync(app: &AppHandle, conn: &lcu::Lcu, puuid: &str) {
     let page = match conn.match_list(puuid, 0, 24).await {
         Ok(p) => p,
-        Err(_) => return,
+        Err(e) => {
+            crate::warn_every!(Duration::from_secs(60), target: "mh::sync", error = %e, "head sync: match list failed");
+            return;
+        }
     };
     let games = list_games(&page);
     let mut changed = false;
@@ -517,9 +544,13 @@ async fn backfill(app: &AppHandle, conn: &lcu::Lcu, puuid: &str) {
             // Deep offsets may be rejected by the service - that's the cap. An error on the very
             // FIRST page is indistinguishable from a transient LCU hiccup, so don't latch
             // backfill_done there - a later pass retries from scratch.
-            Err(_) => {
+            Err(e) => {
+                // Which branch was taken decides whether backfill ever runs again, so record it.
                 if beg > 0 {
                     store::set_backfill_done(puuid, true);
+                    tracing::info!(target: "mh::sync", error = %e, offset = beg, "backfill reached the service cap; done");
+                } else {
+                    tracing::warn!(target: "mh::sync", error = %e, "backfill failed on the FIRST page; will retry from scratch");
                 }
                 break;
             }
@@ -571,7 +602,15 @@ async fn upgrade_details(app: &AppHandle, conn: &lcu::Lcu, puuid: &str, game_ids
                     }
                 }
             }
-            Err(_) => { /* transient - a later pass retries (game stays non-full) */ }
+            // Transient - a later pass retries (the game stays non-full). Throttled because a
+            // permanently failing detail endpoint would otherwise log once per game, forever.
+            Err(e) => crate::debug_every!(
+                Duration::from_secs(60),
+                target: "mh::sync",
+                error = %e,
+                game_id = gid,
+                "match detail failed; leaving the game at list detail"
+            ),
         }
         tokio::time::sleep(DETAIL_DELAY).await;
     }

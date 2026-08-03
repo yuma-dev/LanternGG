@@ -84,8 +84,6 @@ pub(crate) fn read_reg_value(key: &str, value: &str) -> Option<String> {
 /// and only once it can resolve the exe path (so calling it before the game launches is a no-op
 /// that retries later).
 pub fn ensure_disabled() {
-    use crate::overlay::dlog;
-
     if APPLIED.load(Ordering::Relaxed) {
         return;
     }
@@ -100,7 +98,7 @@ pub fn ensure_disabled() {
     {
         // Already disabled - by us on a previous run, or by the user. Nothing to do.
         APPLIED.store(true, Ordering::Relaxed);
-        dlog(&format!("[fsopt] fullscreen-opt already disabled for {exe}"));
+        tracing::info!(target: "fsopt", exe = %exe, "fullscreen-opt already disabled");
         return;
     }
 
@@ -112,16 +110,19 @@ pub fn ensure_disabled() {
     match run_reg(&["add", LAYERS_KEY, "/v", &exe, "/t", "REG_SZ", "/d", &value, "/f"]) {
         Some(o) if o.status.success() => {
             APPLIED.store(true, Ordering::Relaxed);
-            dlog(&format!(
-                "[fsopt] disabled fullscreen optimizations for {exe} (value {value:?}); \
-                 takes effect on the next game launch"
-            ));
+            tracing::info!(
+                target: "fsopt",
+                exe = %exe,
+                value = %value,
+                "disabled fullscreen optimizations; takes effect on the next game launch"
+            );
         }
-        Some(o) => dlog(&format!(
-            "[fsopt] reg add failed: {}",
-            String::from_utf8_lossy(&o.stderr).trim()
-        )),
-        None => dlog("[fsopt] could not invoke reg.exe"),
+        Some(o) => tracing::warn!(
+            target: "fsopt",
+            stderr = %String::from_utf8_lossy(&o.stderr).trim(),
+            "reg add failed"
+        ),
+        None => tracing::warn!(target: "fsopt", "could not invoke reg.exe"),
     }
 }
 
@@ -134,8 +135,6 @@ pub fn ensure_disabled() {
 /// HKCU, no admin, takes effect on the game's next launch. Merges with any tokens already there
 /// (GpuPreference=…, etc.). Idempotent, same call pattern as `ensure_disabled`.
 pub fn ensure_swap_upgrade_disabled() {
-    use crate::overlay::dlog;
-
     if SWAP_APPLIED.load(Ordering::Relaxed) {
         return;
     }
@@ -151,7 +150,7 @@ pub fn ensure_swap_upgrade_disabled() {
         .collect();
     if tokens.iter().any(|t| t.eq_ignore_ascii_case("SwapEffectUpgradeEnable=0")) {
         SWAP_APPLIED.store(true, Ordering::Relaxed);
-        dlog(&format!("[fsopt] windowed-game optimizations already disabled for {exe}"));
+        tracing::info!(target: "fsopt", exe = %exe, "windowed-game optimizations already disabled");
         return;
     }
     tokens.retain(|t| !t.to_ascii_lowercase().starts_with("swapeffectupgradeenable"));
@@ -161,15 +160,18 @@ pub fn ensure_swap_upgrade_disabled() {
     match run_reg(&["add", GPU_PREFS_KEY, "/v", &exe, "/t", "REG_SZ", "/d", &value, "/f"]) {
         Some(o) if o.status.success() => {
             SWAP_APPLIED.store(true, Ordering::Relaxed);
-            dlog(&format!(
-                "[fsopt] disabled windowed-game optimizations for {exe} (value {value:?}); \
-                 takes effect on the next game launch"
-            ));
+            tracing::info!(
+                target: "fsopt",
+                exe = %exe,
+                value = %value,
+                "disabled windowed-game optimizations; takes effect on the next game launch"
+            );
         }
-        Some(o) => dlog(&format!(
-            "[fsopt] reg add (UserGpuPreferences) failed: {}",
-            String::from_utf8_lossy(&o.stderr).trim()
-        )),
-        None => dlog("[fsopt] could not invoke reg.exe"),
+        Some(o) => tracing::warn!(
+            target: "fsopt",
+            stderr = %String::from_utf8_lossy(&o.stderr).trim(),
+            "reg add (UserGpuPreferences) failed"
+        ),
+        None => tracing::warn!(target: "fsopt", "could not invoke reg.exe"),
     }
 }

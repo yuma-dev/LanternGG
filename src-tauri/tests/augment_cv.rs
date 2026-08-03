@@ -64,7 +64,10 @@ fn fixtures_match_ground_truth() {
             layout_ok += 1;
         }
 
-        println!("\n{base}  [{got_layout}]{}", if l_ok { "" } else { &format!(" (exp {exp_layout})") });
+        // Bound to a local: inlining the `format!` makes it a temporary that is dropped before
+        // `println!` reads it, which newer rustc rejects.
+        let layout_note = if l_ok { String::new() } else { format!(" (exp {exp_layout})") };
+        println!("\n{base}  [{got_layout}]{layout_note}");
 
         for (s, exp) in exp_cards.iter().enumerate() {
             let exp_name = exp["name"].as_str();
