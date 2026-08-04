@@ -22,8 +22,8 @@
     type AugmentScan,
   } from "$lib/tauri";
   import { log } from "$lib/log";
-  import type { Build } from "$lib/types";
-  import { tierColor, ABILITY_COLOR, RARITY_ACCENT } from "$lib/ui";
+  import type { Build, Mode } from "$lib/types";
+  import { tierColor, modeFromQueue, ABILITY_COLOR, RARITY_ACCENT } from "$lib/ui";
   import { augmentIcon } from "$lib/config";
   import BuildView from "$lib/components/BuildView.svelte";
   import ArenaView from "$lib/components/ArenaView.svelte";
@@ -47,8 +47,13 @@
   let gameBuild = $state<Build | null>(null);
   let gameSlug: string | null = null;
   let gameStyle = $state("recommended"); // which build style the in-game view shows
-  // Fetch the played champion's Arena build (drives the Tab-hold view + augment ranking). Shared by
-  // the overlay-champion event, the on-mount snapshot seed, and the in-game style chips.
+  // Homeserver mode for the live game, mapped from the detected queue (CHERRY→arena, KIWI→mayhem,
+  // ARAM→aram, ...). Debug mode has no queue - keep the historical Arena default there.
+  const gameMode = $derived<Mode>(app.client.queueMode ? modeFromQueue(app.client.queueMode) : "arena");
+  let gameFetchedMode: Mode | null = null; // mode the current gameBuild was fetched with
+  // Fetch the played champion's build for the detected mode (drives the Tab-hold view + augment
+  // ranking). Shared by the overlay-champion event, the on-mount snapshot seed, and the in-game
+  // style chips.
   async function loadGameChampion(slug: string | null, style?: string) {
     const slugChanged = slug !== gameSlug;
     gameSlug = slug;
@@ -56,18 +61,27 @@
     else if (slugChanged) gameStyle = "recommended"; // new champion → reset to recommended
     if (!slug) {
       gameBuild = null;
+      gameFetchedMode = null;
       return;
     }
     try {
+      gameFetchedMode = gameMode;
       gameBuild = await getBuild({
         champion: slug,
-        mode: "arena",
+        mode: gameFetchedMode,
         style: gameStyle === "recommended" ? null : gameStyle,
       });
     } catch {
       gameBuild = null;
     }
   }
+  // Refetch when the detected mode arrives or changes - the overlay-champion event can land
+  // before the client-state snapshot carries the queue, so the first fetch may have used the
+  // Arena fallback for a non-Arena game.
+  $effect(() => {
+    const m = gameMode;
+    if (gameSlug && m !== gameFetchedMode) loadGameChampion(gameSlug, gameStyle);
+  });
   function setGameStyle(style: string) {
     if (style === gameStyle || !gameSlug) return;
     loadGameChampion(gameSlug, style);
@@ -480,7 +494,8 @@
       scan = s;
       if (s.present) scanErr = null;
     }).then((u) => unsubs.push(u));
-    // The champion being played → fetch its Arena build for the Tab-hold view + augment ranking.
+    // The champion being played → fetch its build (in the detected mode) for the Tab-hold view +
+    // augment ranking.
     onOverlayChampion(loadGameChampion).then((u) => unsubs.push(u));
     // Seed from the client-state snapshot too, in case the one-shot overlay-champion event fired
     // before this webview subscribed (e.g. the app was started mid-game) - otherwise the in-game

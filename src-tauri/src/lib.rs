@@ -543,7 +543,7 @@ fn mode_map_id(mode: &str) -> i64 {
     match mode {
         "aram" => 12,
         "arena" => 30,
-        "mayhem" => 21,
+        "mayhem" => 12, // ARAM Mayhem - Howling Abyss
         _ => 11,
     }
 }

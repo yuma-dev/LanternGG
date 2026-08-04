@@ -66,7 +66,7 @@ export function modeSubtitle(mode: Mode): string {
     case "urf":
       return "URF · Pick URF";
     case "mayhem":
-      return "Mayhem · Nexus Blitz";
+      return "Mayhem · ARAM with augments";
     default:
       return "Summoner's Rift";
   }
@@ -82,7 +82,8 @@ export function modeFromQueue(q: string | null | undefined): Mode {
     case "URF":
     case "ARURF":
       return "urf";
-    case "NEXUSBLITZ":
+    // ARAM Mayhem's internal gameMode - the ARAM variant with augments.
+    case "KIWI":
       return "mayhem";
     default:
       return "sr";

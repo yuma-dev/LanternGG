@@ -89,7 +89,9 @@ pub fn mode_info(game_mode: &str) -> (&'static str, i64) {
         "ARAM" => ("aram", 12),
         "CHERRY" => ("arena", 30),
         "URF" | "ARURF" => ("urf", 11),
-        "NEXUSBLITZ" => ("mayhem", 21),
+        // ARAM Mayhem is gameMode "KIWI" internally - the ARAM variant with augments,
+        // played on Howling Abyss (map 12). The homeserver's "mayhem" dataset is this mode.
+        "KIWI" => ("mayhem", 12),
         _ => ("sr", 11), // CLASSIC and anything else default to Summoner's Rift
     }
 }
