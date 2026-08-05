@@ -56,7 +56,9 @@ export const listChampions = () => invoke<ChampRef[]>("list_champions");
 
 export const getClientState = () => invoke<ClientState>("get_client_state");
 
-export const getAugments = () => invoke<any[]>("get_augments");
+// Arena and Mayhem augments live in separate id/slug namespaces - pass the mode being viewed.
+export const getAugments = (mode: "arena" | "mayhem" = "arena") =>
+  invoke<any[]>("get_augments", { mode });
 
 export const getPrismatic = () => invoke<any>("get_prismatic");
 

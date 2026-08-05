@@ -14,6 +14,15 @@
     D: "#8a93a0",
   };
   const tc = (t: string) => TIER_COLORS[t] ?? "#8a93a0";
+  // pickRate covers only the page's stats table (top ~20; mayhem: none) - null elsewhere.
+  const pr = (a: Augment) => a.pickRate ?? -1;
+  const pickLabel = (a: Augment) => (a.pickRate != null ? `${a.pickRate.toFixed(2)}% pick` : "tier only");
+  // Patch-over-patch pick-rate delta, when the dataset carries it.
+  const trend = (a: Augment) => {
+    const t = a.pickRateTrend;
+    if (t == null || t === 0) return null;
+    return { up: t > 0, label: `${t > 0 ? "▲" : "▼"} ${Math.abs(t).toFixed(1)}` };
+  };
 
   let rarity = $state<"silver" | "gold" | "prismatic">("prismatic");
   let picked = $state<(number | null)[]>([null, null, null]);
@@ -70,7 +79,7 @@
     if (!ql) return [];
     return data
       .filter((a) => a.name.toLowerCase().includes(ql) && !picked.includes(a.id))
-      .sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || b.pickRate - a.pickRate)
+      .sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || pr(b) - pr(a))
       .slice(0, 6);
   }
   function onSlotKey(i: number, e: KeyboardEvent) {
@@ -95,15 +104,15 @@
       }
       const ra = TIER_RANK[a.tier],
         rb = TIER_RANK[b.tier];
-      if (ra < rb || (ra === rb && a.pickRate > b.pickRate)) b = a;
+      if (ra < rb || (ra === rb && pr(a) > pr(b))) b = a;
     }
     return b;
   });
 
   const pool = $derived.by(() => {
     let p = data.filter((a) => a.rarity === rarity);
-    if (sort === "tier") p = p.slice().sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || b.pickRate - a.pickRate);
-    else if (sort === "pick") p = p.slice().sort((a, b) => b.pickRate - a.pickRate);
+    if (sort === "tier") p = p.slice().sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || pr(b) - pr(a));
+    else if (sort === "pick") p = p.slice().sort((a, b) => pr(b) - pr(a));
     else p = p.slice().sort((a, b) => a.name.localeCompare(b.name));
     return p;
   });
@@ -140,7 +149,8 @@
                 <div class="fname">{a.name}</div>
                 <div class="fmeta">
                   <span class="tier" style:color={tc(a.tier)} style:background={tc(a.tier) + "1e"}>{a.tier}</span>
-                  <span class="mono pick">{a.pickRate.toFixed(2)}% pick</span>
+                  <span class="mono pick">{pickLabel(a)}</span>
+                  {#if trend(a)}{@const t = trend(a)!}<span class="mono trend" class:up={t.up}>{t.label}</span>{/if}
                 </div>
               </div>
             </div>
@@ -181,7 +191,7 @@
   {#if present.length > 1 && best}
     <div class="bestline">
       <span class="star">★</span>
-      <span>Take <b>{best.name}</b> · {best.tier} tier · {best.pickRate.toFixed(2)}% pick · strongest of your {present.length}</span>
+      <span>Take <b>{best.name}</b> · {best.tier} tier · {pickLabel(best)} · strongest of your {present.length}</span>
     </div>
   {/if}
 
@@ -220,7 +230,10 @@
           <span class="tier" style:color={tc(a.tier)} style:background={tc(a.tier) + "1e"}>{a.tier}</span>
         </div>
         <div class="acname">{a.name}</div>
-        <div class="mono apick">{a.pickRate.toFixed(2)}% pick</div>
+        <div class="mono apick">
+          {pickLabel(a)}
+          {#if trend(a)}{@const t = trend(a)!}<span class="trend" class:up={t.up}>{t.label}</span>{/if}
+        </div>
       </button>
     {/each}
   </div>
@@ -566,5 +579,13 @@
     font-size: 10px;
     color: var(--muted);
     margin-top: 6px;
+  }
+  .trend {
+    font-size: 9.5px;
+    color: var(--ploss, #ff6b7a);
+    margin-left: 5px;
+  }
+  .trend.up {
+    color: var(--pwin, #1fd187);
   }
 </style>

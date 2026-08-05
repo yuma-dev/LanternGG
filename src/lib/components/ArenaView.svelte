@@ -6,6 +6,8 @@
   import StatsStrip from "./StatsStrip.svelte";
   import StyleChips from "./StyleChips.svelte";
   import AugmentPicker from "./AugmentPicker.svelte";
+  import ChampionAugments from "./ChampionAugments.svelte";
+  import MatchupsSynergies from "./MatchupsSynergies.svelte";
   import SkillOrder from "./SkillOrder.svelte";
   import SummonerSpells from "./SummonerSpells.svelte";
 
@@ -14,13 +16,18 @@
   let augments = $state<Augment[]>([]);
   let augLoaded = $state(false);
   $effect(() => {
-    getAugments()
+    getAugments("arena")
       .then((a) => {
         augments = a as Augment[];
         augLoaded = true;
       })
       .catch(() => (augLoaded = true));
   });
+
+  // Champion-specific augment tiers: full table when the dataset has it, else the strip.
+  const champAugs = $derived(
+    build.augmentTable?.length ? build.augmentTable : build.championAugments,
+  );
 
   function block(title: string): number[] {
     return build.itemBlocks.find((b) => b.title === title)?.items ?? [];
@@ -48,6 +55,10 @@
       <div class="loading mono">Loading augments…</div>
     {/if}
   </div>
+
+  {#if champAugs.length}
+    <ChampionAugments augments={champAugs} title="Best Augments for {build.champion.name}" />
+  {/if}
 
   {#if prismatics.length}
     <div class="card">
@@ -124,6 +135,8 @@
     <div class="card"><SkillOrder {build} /></div>
     <SummonerSpells {build} />
   </div>
+
+  <MatchupsSynergies {build} />
 </div>
 
 <style>

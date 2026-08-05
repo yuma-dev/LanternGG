@@ -13,13 +13,18 @@
   const icons = $derived(lol.abilities[internal]);
 
   const order = $derived((build.skillPriority?.match(/[QWE]/g) ?? ["Q", "E", "W"]).slice(0, 3));
-  const perLevel = $derived(levelingFromPriority(build.skillPriority));
+  // The dataset's real 18-level sequence when it validated; else the conventional pattern
+  // derived from the priority (older datasets don't carry skillOrder).
+  const scraped = $derived(
+    build.skillOrder && /^[QWER]{18}$/.test(build.skillOrder) ? build.skillOrder.split("") : null,
+  );
+  const perLevel = $derived(scraped ?? levelingFromPriority(build.skillPriority));
   const rows = ["Q", "W", "E", "R"] as const;
 </script>
 
 <div class="skill">
   <div class="head">
-    <span class="title">Skill Order</span>
+    <span class="title">Skill Order{#if !scraped}<span class="mono approx" title="Conventional leveling derived from the max priority - the dataset has no scraped sequence for this build">typical pattern</span>{/if}</span>
     <div class="prio">
       {#each order as s, i}
         {#if i > 0}<span class="arrow">›</span>{/if}
@@ -69,6 +74,15 @@
   .title {
     font-size: 14px;
     font-weight: 700;
+  }
+  .approx {
+    font-size: 9.5px;
+    color: var(--faint);
+    margin-left: 8px;
+    border: 1px solid var(--line-2);
+    border-radius: 5px;
+    padding: 1px 6px;
+    vertical-align: 2px;
   }
   .prio {
     display: flex;

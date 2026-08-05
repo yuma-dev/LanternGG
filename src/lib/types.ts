@@ -37,7 +37,34 @@ export interface Matchup {
   winRate: number | null;
 }
 
-/** What `get_build` returns (raw, with an enriched `champion` object). */
+/** Alternative rune configuration for the page (first entry = the recommended one). */
+export interface RuneOption {
+  keystoneId: number;
+  subStyleId: number;
+  keystone: string | null; // slug
+  winRate: number | null;
+  pickRate: number | null;
+}
+
+/** Spell combo option (first entry = recommended pair; the rest are flex-slot alternatives). */
+export interface SpellOption {
+  spells: string[];
+  winRate: number | null;
+  pickRate: number | null;
+}
+
+/** Champion-specific augment entry (championAugments strip / full augmentTable).
+ *  `name` matters: mayhem augment slugs have no augments.json/Data Dragon lookup. */
+export interface ChampAugment {
+  id: number;
+  slug: string;
+  name?: string | null;
+  tier: string | null;
+  rarity: string;
+}
+
+/** What `get_build` returns (raw, with an enriched `champion` object).
+ *  Fields marked optional arrive only from newer scraper datasets - always feature-detect. */
 export interface Build {
   champion: ChampRef;
   mode: Mode;
@@ -54,12 +81,17 @@ export interface Build {
   roleRate: string | null;
   games: string | null;
   runes: RunePage | null;
+  runeOptions?: RuneOption[];
   summonerSpells: string[]; // ["SummonerFlash", "SummonerTeleport"]
+  spellOptions?: SpellOption[];
   skillPriority: string | null; // "Q > E > W"
+  skillOrder?: string | null; // full 18-level sequence, index = level-1 ("QWEQQR...")
   itemBlocks: ItemBlock[];
-  championAugments: { id: number; slug: string; tier: string | null; rarity: string }[];
+  championAugments: ChampAugment[];
+  augmentTable?: ChampAugment[]; // full champion-specific tier table (~20), arena/mayhem
   recommendedBans: string[];
   teamSynergies: ChampStat[];
+  roleSynergies?: Partial<Record<"top" | "jungle" | "mid" | "adc" | "support", ChampStat[]>> | null;
   matchups: {
     strongAgainst: Matchup[];
     evenAgainst: Matchup[];
@@ -73,8 +105,9 @@ export interface Augment {
   slug: string;
   rarity: "silver" | "gold" | "prismatic";
   tier: string;
-  pickRate: number;
-  games: number;
+  pickRate: number | null; // top ~20 only; null elsewhere (mayhem: always null)
+  pickRateTrend?: number | null; // patch-over-patch delta, same coverage as pickRate
+  games: number | null;
   icon: string | null;
   desc: string | null;
 }

@@ -4,8 +4,12 @@
   import { augmentIcon } from "../config";
   import { mh } from "../mh.svelte";
 
-  let { augments }: { augments: { id: number; slug: string; tier: string | null; rarity: string }[] } =
-    $props();
+  import type { ChampAugment } from "../types";
+
+  let {
+    augments,
+    title = "Champion Augments",
+  }: { augments: ChampAugment[]; title?: string } = $props();
 
   onMount(() => {
     mh.start();
@@ -25,12 +29,15 @@
   function prettify(slug: string): string {
     return slug.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^\w/, (c) => c.toUpperCase());
   }
+  // Prefer the scraped display name - mayhem slugs ("aram_*") have no dictionary lookup,
+  // so the entry's own name is the only human-readable label.
+  const labelOf = (a: ChampAugment) => a.name || prettify(a.slug);
   const icon = augmentIcon;
 </script>
 
 <div class="card">
   <div class="head">
-    <span class="title">Champion Augments</span>
+    <span class="title">{title}</span>
     <div class="tabs">
       {#each RARITIES as r}
         {@const c = RARITY_ACCENT[r]}
@@ -48,8 +55,8 @@
   <div class="grid">
     {#each pool as a (a.id)}
       <div class="aug">
-        <img src={icon(a.slug)} alt={prettify(a.slug)} title={prettify(a.slug)} />
-        <span class="nm">{prettify(a.slug)}</span>
+        <img src={icon(a.slug)} alt={labelOf(a)} title={labelOf(a)} />
+        <span class="nm">{labelOf(a)}</span>
         {#if mh.augStat(a.id)}
           {@const s = mh.augStat(a.id)}
           {#if s}

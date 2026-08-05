@@ -37,6 +37,7 @@ const DATA_BASE: &str = "https://lantern.yuma-homeserver.online";
 // Arena augment tier list + Aurora's prismatic items, baked into the binary as an offline
 // fallback (the homeserver serves the live datasets at /augments.json).
 const AUGMENTS_JSON: &str = include_str!("../../data/augments.json");
+const AUGMENTS_MAYHEM_JSON: &str = include_str!("../../data/augments-mayhem.json");
 const PRISMATIC_JSON: &str = include_str!("../../data/prismatic.json");
 
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
@@ -191,10 +192,29 @@ async fn fetch_build(slug: &str, mode: &str, style: &str) -> Option<Value> {
     }
 }
 
-/// Fetch the Arena augment tier list from the homeserver (/augments.json), rewriting each
-/// relative icon path to an absolute homeserver URL so the UI can use it directly.
-async fn fetch_augments() -> Option<Value> {
-    let url = format!("{DATA_BASE}/augments.json");
+/// Arena and Mayhem use separate augment id/slug namespaces, served as two files with the same
+/// shape. Everything augment-related resolves against the file for the mode being played.
+fn augment_dataset_file(mode: &str) -> &'static str {
+    if mode == "mayhem" { "augments-mayhem.json" } else { "augments.json" }
+}
+
+/// Baked-in offline fallback for the per-mode augment dataset.
+fn baked_augments(mode: &str) -> &'static str {
+    if mode == "mayhem" { AUGMENTS_MAYHEM_JSON } else { AUGMENTS_JSON }
+}
+
+/// Last successfully fetched augment dataset per mode ("arena"/"mayhem"), as serialized JSON.
+/// Lets the CV dictionary use live data (fresher than the baked files) without a blocking fetch.
+fn augment_live_cache() -> &'static Mutex<std::collections::HashMap<String, String>> {
+    static C: OnceLock<Mutex<std::collections::HashMap<String, String>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Fetch the augment tier list for a mode from the homeserver, rewriting each relative icon path
+/// to an absolute homeserver URL so the UI can use it directly. Caches the raw JSON per mode for
+/// the CV dictionary.
+async fn fetch_augments(mode: &str) -> Option<Value> {
+    let url = format!("{DATA_BASE}/{}", augment_dataset_file(mode));
     let resp = http().get(&url).send().await.ok()?;
     if !resp.status().is_success() {
         tracing::warn!(target: "data", %url, status = %resp.status(), "GET non-success");
@@ -202,6 +222,9 @@ async fn fetch_augments() -> Option<Value> {
     }
     let mut v: Value = resp.json().await.ok()?;
     absolutize_augment_icons(&mut v);
+    if let Ok(mut c) = augment_live_cache().lock() {
+        c.insert(mode.to_string(), v.to_string());
+    }
     Some(v)
 }
 
@@ -745,15 +768,19 @@ fn get_client_state() -> Value {
     client_state_cell().lock().map(|g| g.clone()).unwrap_or_else(|_| default_client_state())
 }
 
-/// The Arena augment tier list. Served live from the homeserver (/augments.json) with the
-/// baked-in dataset as an offline fallback.
+/// The augment tier list for a mode ("arena" default, or "mayhem" - separate id/slug namespaces).
+/// Served live from the homeserver with the baked-in dataset as an offline fallback.
 #[tauri::command]
-async fn get_augments() -> Result<Value, String> {
-    if let Some(v) = fetch_augments().await {
+async fn get_augments(mode: Option<String>) -> Result<Value, String> {
+    let mode = match mode.as_deref() {
+        Some("mayhem") => "mayhem",
+        _ => "arena",
+    };
+    if let Some(v) = fetch_augments(mode).await {
         return Ok(v);
     }
-    tracing::warn!(target: "data", "augments: homeserver unreachable, using baked fallback");
-    serde_json::from_str(AUGMENTS_JSON).map_err(|e| e.to_string())
+    tracing::warn!(target: "data", mode, "augments: homeserver unreachable, using baked fallback");
+    serde_json::from_str(baked_augments(mode)).map_err(|e| e.to_string())
 }
 
 /// Aurora's Arena prismatic items (baked-in sample).
@@ -801,6 +828,37 @@ fn capture_for_scan(debug: bool) -> Result<(i32, i32, Vec<u8>), String> {
         let hwnd = capture::find_game_window().ok_or("game window not found")?;
         capture::capture_window_bgra(hwnd)
     }
+}
+
+/// The homeserver mode segment of the game being played right now ("arena", "mayhem", ...),
+/// from the Live Client gameMode stashed in `ingame_cell`. Defaults to "arena" when unknown
+/// (debug mode, or no game) - the historical behavior.
+#[cfg(windows)]
+fn ingame_data_mode() -> &'static str {
+    let qm = ingame_cell()
+        .lock()
+        .ok()
+        .and_then(|c| c.get("queueMode").and_then(|v| v.as_str().map(String::from)));
+    match qm.as_deref() {
+        Some(m) => riotdata::mode_info(m).0,
+        None => "arena",
+    }
+}
+
+/// Build the CV match dictionary for the mode being played. Mayhem resolves against the mayhem
+/// augment namespace (no prismatic ITEMS - those pickers are Arena-only); everything else uses
+/// the Arena set. Prefers the live-fetched dataset over the baked fallback. Cheap enough to build
+/// on demand - OCR only runs when the augment screen actually changes.
+#[cfg(windows)]
+fn cv_dict() -> Result<augment_cv::Dict, String> {
+    let mode = match ingame_data_mode() {
+        "mayhem" => "mayhem",
+        _ => "arena",
+    };
+    let live = augment_live_cache().lock().ok().and_then(|c| c.get(mode).cloned());
+    let aug = live.as_deref().unwrap_or_else(|| baked_augments(mode));
+    let pris = if mode == "mayhem" { "{}" } else { PRISMATIC_JSON };
+    augment_cv::Dict::from_json(aug, pris)
 }
 
 /// OCR + match each detected card. Returns the `cards` array for the scan result.
@@ -868,7 +926,7 @@ async fn scan_augments() -> Result<Value, String> {
         let Some(det) = augment_cv::detect_screen(&frame) else {
             return Ok(json!({ "present": false }));
         };
-        let dict = augment_cv::Dict::from_json(AUGMENTS_JSON, PRISMATIC_JSON)?;
+        let dict = cv_dict()?;
         let cards = scan_cards(&frame, &det, &dict, w, h);
         Ok(json!({ "present": true, "layout": det.id, "clientW": w, "clientH": h, "cards": cards }))
     }
@@ -885,15 +943,6 @@ async fn scan_augments() -> Result<Value, String> {
 /// emits `{present:false}` to clear the chips. OCR (the expensive step) runs only on change.
 #[cfg(windows)]
 fn auto_scan_loop(app: tauri::AppHandle) {
-    let dict = match augment_cv::Dict::from_json(AUGMENTS_JSON, PRISMATIC_JSON) {
-        Ok(d) => d,
-        Err(e) => {
-            // This return kills the whole auto-scan thread for the rest of the run, so it is an
-            // error, not a warning.
-            tracing::error!(target: "autoscan", error = %e, "dict load failed - automatic augment detection is DISABLED this run");
-            return;
-        }
-    };
     let mut last_sig = String::new(); // signature of the screen currently shown ("" = nothing shown)
     let mut active = false; // true while an augment screen is up → poll fast for rerolls/close
     let mut miss = 0u32;
@@ -971,6 +1020,15 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                     continue; // same screen already shown - no OCR, no re-emit
                 }
                 // Changed (new screen or reroll): expensive tier - OCR once, emit if names resolve.
+                // The dictionary is built here (not once at thread start) so it tracks the mode
+                // being played - mayhem augments live in a separate namespace from Arena's.
+                let dict = match cv_dict() {
+                    Ok(d) => d,
+                    Err(e) => {
+                        crate::warn_every!(Duration::from_secs(30), target: "autoscan", error = %e, "dict load failed - skipping scan");
+                        continue;
+                    }
+                };
                 let frame = augment_cv::Frame { buf: &buf, w, h, order: augment_cv::Order::Bgra };
                 let cards = scan_cards(&frame, &det, &dict, w, h);
                 // Only a frame where OCR matched a known augment/item name is a real selection
@@ -1055,6 +1113,16 @@ async fn ingame_champion_loop() {
                 miss = 0;
                 if last_slug.as_deref() != Some(slug.as_str()) {
                     tracing::info!(target: "ingame", %slug, ?mode, "champion detected");
+                    // Warm the live augment cache for this mode so the CV scan dictionary uses
+                    // fresh data instead of the baked fallback (fire and forget).
+                    if let Some(m) = mode.as_deref() {
+                        let seg: &'static str = riotdata::mode_info(m).0;
+                        if seg == "arena" || seg == "mayhem" {
+                            tokio::spawn(async move {
+                                let _ = fetch_augments(seg).await;
+                            });
+                        }
+                    }
                     let champ = riotdata::load()
                         .await
                         .ok()

@@ -96,16 +96,26 @@
     const slug = app.client.ingameChampion?.slug ?? null;
     if (slug && slug !== gameSlug) loadGameChampion(slug);
   });
+  // Champion-specific augment tiers: the full augmentTable when the dataset carries it
+  // (~20 entries), else the 3-per-rarity championAugments strip.
+  const gbChampAugs = $derived(
+    gameBuild?.augmentTable?.length ? gameBuild.augmentTable : (gameBuild?.championAugments ?? []),
+  );
   // slug -> this champion's tier for that augment
   const champAug = $derived.by(() => {
     const m = new Map<string, string | null>();
-    for (const a of gameBuild?.championAugments ?? []) m.set(a.slug, a.tier);
+    for (const a of gbChampAugs) m.set(a.slug, a.tier);
     return m;
   });
-  // Champion-specific tier when we know the champ, else the augment's generic tier.
-  function augTier(slug: string | null | undefined, generic: string | null | undefined): string | null {
-    if (slug && champAug.has(slug)) return champAug.get(slug) ?? null;
-    return generic ?? null;
+  // Champion-specific tier when we know the champ, else the augment's generic pool tier.
+  // `specific` is surfaced in the UI - a generic tier is a much weaker recommendation and
+  // must never masquerade as a champion-specific one.
+  function augTierInfo(
+    slug: string | null | undefined,
+    generic: string | null | undefined,
+  ): { tier: string | null; specific: boolean } {
+    if (slug && champAug.has(slug)) return { tier: champAug.get(slug) ?? null, specific: true };
+    return { tier: generic ?? null, specific: false };
   }
   // ---- Prismatic item quality (champion-specific) ----
   // Arena prismatic items carry no win-rate field - the only signal in the data is their order in
@@ -131,8 +141,13 @@
   });
   const itemRank = (id: number | null | undefined) =>
     id != null ? (prismaticTiers.get(id) ?? null) : null;
-  // Champion-aware tier for any card - augment tier if it's an augment, else the prismatic rank tier.
-  const cardTier = (m: any): string | null => augTier(m?.slug, m?.tier) ?? (itemRank(m?.id)?.tier ?? null);
+  // Champion-aware tier + specificity for any card - augment tier if it's an augment, else the
+  // prismatic rank tier (which is champion-specific by construction, it comes from the build).
+  const cardInfo = (m: any): { tier: string | null; specific: boolean } => {
+    if (m?.slug) return augTierInfo(m.slug, m.tier);
+    const ir = itemRank(m?.id);
+    return { tier: ir?.tier ?? null, specific: ir != null };
+  };
 
   // The detected card with the best pick = lowest tier; for items, finer rank breaks ties.
   const bestSlot = $derived.by(() => {
@@ -140,7 +155,7 @@
     let score = Infinity;
     for (const c of scan?.cards ?? []) {
       if (!c.match) continue;
-      const tr = TIER_RANK[cardTier(c.match) ?? "D"] ?? 9;
+      const tr = TIER_RANK[cardInfo(c.match).tier ?? "D"] ?? 9;
       const sub = (itemRank(c.match.id)?.rank ?? 50) * 0.01; // tie-break: better-ranked item wins
       const s = tr + sub;
       if (s < score) {
@@ -150,6 +165,11 @@
     }
     return slot;
   });
+  // True when every ranked chip on screen is running on generic pool tiers (no champion data).
+  const chipsAllGeneric = $derived.by(() => {
+    const ranked = (scan?.cards ?? []).filter((c) => c.match && cardInfo(c.match).tier);
+    return ranked.length > 0 && ranked.every((c) => !cardInfo(c.match).specific);
+  });
 
   // ---- In-game build, split into separate DRAGGABLE modules ----
   // Each module is toggled on/off via chips at the bottom (only while Tab is held). All off by
@@ -158,8 +178,30 @@
   let modulePos = $state<Record<string, Pos>>({});
   let enabledMods = $state<Set<string>>(new Set());
   let augTab = $state<"prismatic" | "gold" | "silver">("prismatic"); // augments module tab
-  // slug -> display name (championAugments only carry slugs; the dictionary has the names).
+  // The mode's global augment dictionary (arena and mayhem are separate namespaces): display
+  // names for slug-only entries, and the generic tier pool the module falls back to when the
+  // build has no champion-specific augment data.
+  let augDict = $state<{ id: number; slug: string; name: string; tier: string | null; rarity: string }[]>([]);
   let augName = $state<Map<string, string>>(new Map());
+  let augDictMode: string | null = null;
+  $effect(() => {
+    const m = gameMode === "mayhem" ? "mayhem" : "arena";
+    if (m === augDictMode) return;
+    augDictMode = m;
+    getAugments(m)
+      .then((list) => {
+        augDict = list as typeof augDict;
+        augName = new Map(augDict.map((a) => [a.slug, a.name]));
+      })
+      .catch(() => {});
+  });
+  // Display name for an augment slug: the build entry's own scraped name first (the only source
+  // for mayhem slugs on older dictionaries), then the dictionary, then the raw slug.
+  const augLabel = $derived.by(() => {
+    const own = new Map<string, string>();
+    for (const a of gbChampAugs) if (a.name) own.set(a.slug, a.name);
+    return (slug: string) => own.get(slug) ?? augName.get(slug) ?? slug;
+  });
   // Persist pinned modules + positions through the Rust store (synchronous disk write) so the layout
   // survives a crash or fast quit - WebView localStorage flushed lazily and dropped recent writes.
   function persistLayout() {
@@ -183,11 +225,33 @@
     const g: Record<string, { slug: string; tier: string | null; rarity: string }[]> = {
       prismatic: [], gold: [], silver: [],
     };
-    for (const a of gameBuild?.championAugments ?? []) (g[a.rarity] ??= []).push(a);
+    for (const a of gbChampAugs) (g[a.rarity] ??= []).push(a);
     for (const k of Object.keys(g))
       g[k].sort((x, y) => (TIER_RANK[x.tier ?? "D"] ?? 9) - (TIER_RANK[y.tier ?? "D"] ?? 9));
     return g;
   });
+  // Generic pool tiers from the dictionary - the augments module's clearly-labeled fallback
+  // when the build carries no champion-specific augment data.
+  const genericAugTiers = $derived.by(() => {
+    const g: Record<string, { slug: string; tier: string | null; rarity: string }[]> = {
+      prismatic: [], gold: [], silver: [],
+    };
+    for (const a of augDict) (g[a.rarity] ??= []).push({ slug: a.slug, tier: a.tier, rarity: a.rarity });
+    for (const k of Object.keys(g))
+      g[k].sort((x, y) => (TIER_RANK[x.tier ?? "D"] ?? 9) - (TIER_RANK[y.tier ?? "D"] ?? 9));
+    return g;
+  });
+  const AUG_RARITIES = ["prismatic", "gold", "silver"] as const;
+  // The augments module runs champion-specific when possible, generic (labeled) otherwise.
+  const augModGeneric = $derived(!AUG_RARITIES.some((r) => gbAugTiers[r]?.length));
+  const augModTiers = $derived(augModGeneric ? genericAugTiers : gbAugTiers);
+  // Rune/spell alternatives for the runes module (first entry = the recommended one already shown).
+  const gbRuneAlts = $derived(
+    (gameBuild?.runeOptions ?? []).slice(1).filter((o) => o.keystoneId).slice(0, 3),
+  );
+  const gbSpellAlts = $derived(
+    (gameBuild?.spellOptions ?? []).slice(1).filter((o) => o.spells?.length).slice(0, 3),
+  );
   // slug -> rank within its rarity (best tier first, matching gbAugTiers), so augment chips can
   // show "#N" just like the prismatic items do.
   const augRankBySlug = $derived.by(() => {
@@ -207,7 +271,8 @@
   const buildModules = $derived.by(() => {
     if (!gameBuild) return [] as { id: string; title: string }[];
     const mods = [{ id: "champ", title: gameBuild.champion.name }];
-    if (["prismatic", "gold", "silver"].some((r) => gbAugTiers[r]?.length)) mods.push({ id: "augments", title: "Augments" });
+    if (AUG_RARITIES.some((r) => augModTiers[r]?.length))
+      mods.push({ id: "augments", title: augModGeneric ? "Augments · generic" : "Augments" });
     if (gbCore.length || gbBoots.length || gbSituational.length) mods.push({ id: "items", title: "Items" });
     if (gbPrismatics.length) mods.push({ id: "prismatics", title: "Prismatic Items" });
     if (gameBuild.runes || gameBuild.summonerSpells.length) mods.push({ id: "runes", title: "Runes & Spells" });
@@ -335,10 +400,11 @@
   // champion's best by rarity rather than one flat list - that's the choice you actually face.
   const RARITY_ORDER = ["prismatic", "gold", "silver"] as const;
   const augmentTiers = $derived.by(() => {
-    const g: Record<string, { id: number; slug: string; tier: string | null; rarity: string }[]> = {
+    const g: Record<string, { id: number; slug: string; name?: string | null; tier: string | null; rarity: string }[]> = {
       prismatic: [], gold: [], silver: [],
     };
-    for (const a of b?.championAugments ?? []) (g[a.rarity] ??= []).push(a);
+    const src = b?.augmentTable?.length ? b.augmentTable : (b?.championAugments ?? []);
+    for (const a of src) (g[a.rarity] ??= []).push(a);
     for (const k of Object.keys(g))
       g[k].sort((x, y) => (TIER_RANK[x.tier ?? "D"] ?? 9) - (TIER_RANK[y.tier ?? "D"] ?? 9));
     return g;
@@ -444,9 +510,7 @@
     ensureLol();
     app.previewHover = true; // the overlay previews hovered champs, before lock-in
     app.init();
-    getAugments()
-      .then((list) => (augName = new Map((list as { slug: string; name: string }[]).map((a) => [a.slug, a.name]))))
-      .catch(() => {});
+    // (The augment dictionary loads via the mode-tracking $effect - arena/mayhem namespaces.)
     // Restore pinned modules + positions from the durable Rust store.
     getOverlayLayout()
       .then((l) => {
@@ -523,15 +587,16 @@
       {#if scan?.present && scan.cards}
         {#each scan.cards.filter((c) => c.match) as c (c.slot)}
           {@const m = c.match}
-          {@const t = cardTier(m)}
+          {@const ci = cardInfo(m)}
           {@const rk = cardRank(m)}
           <div
             class="aug-chip"
             class:best={c.slot === bestSlot}
+            class:generic={ci.tier != null && !ci.specific}
             style="{chipStyle(c.cardRect)} --rar:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}"
           >
             {#if c.slot === bestSlot}
-              <div class="chip-best">★ Best choice</div>
+              <div class="chip-best">★ Best choice{chipsAllGeneric ? " · generic" : ""}</div>
             {/if}
             <div class="chip-head">
               {#if m?.slug}<img class="chip-icon" src={augIcon(m.slug)} alt={m.name} />{/if}
@@ -539,8 +604,9 @@
                 <b>{m?.name ?? "-"}</b>
                 <span class="chip-meta">
                   <i class="rar" style="color:{RARITY_ACCENT[c.rarity] ?? '#c2ccd6'}">{c.rarity}</i>
-                  {#if t}<i class="tier" style="color:{tierColor(t)}">{t}</i>{/if}
+                  {#if ci.tier}<i class="tier" style="color:{tierColor(ci.tier)}">{ci.tier}</i>{/if}
                   {#if rk}<i class="rank" title="ranked #{rk.rank} of {rk.total} for this champion">#{rk.rank}</i>{/if}
+                  {#if ci.tier && !ci.specific}<i class="gen" title="Tier from the mode-wide augment pool - no champion-specific data for this augment. Less reliable than a champion tier.">generic</i>{/if}
                 </span>
               </div>
             </div>
@@ -575,21 +641,26 @@
                   </div>
                 </div>
               {:else if mod.id === "augments"}
+                {#if augModGeneric}
+                  <div class="aug-gen-note" title="The dataset has no champion-specific augment tiers for this build - these are the mode-wide pool tiers, which ignore your champion entirely.">
+                    Mode-wide tiers - no {gameBuild?.champion.name ?? "champion"} data
+                  </div>
+                {/if}
                 <div class="aug-tabs">
-                  {#each ["prismatic", "gold", "silver"] as rar}
-                    {#if gbAugTiers[rar]?.length}
+                  {#each AUG_RARITIES as rar}
+                    {#if augModTiers[rar]?.length}
                       <button class="aug-tab" class:on={augTab === rar} style="--rar:{RARITY_ACCENT[rar]}"
                               onpointerdown={(e) => e.stopPropagation()} onclick={() => (augTab = rar as typeof augTab)}>
-                        {rar} <span class="aug-tn">{gbAugTiers[rar].length}</span>
+                        {rar} <span class="aug-tn">{augModTiers[rar].length}</span>
                       </button>
                     {/if}
                   {/each}
                 </div>
-                <div class="aug-list">
-                  {#each gbAugTiers[augTab] ?? [] as a}
-                    <div class="aug-row" title={augName.get(a.slug) ?? a.slug}>
+                <div class="aug-list" class:generic={augModGeneric}>
+                  {#each augModTiers[augTab] ?? [] as a}
+                    <div class="aug-row" title={augLabel(a.slug)}>
                       <img src={augIcon(a.slug)} alt="" loading="lazy" style="border-color:{RARITY_ACCENT[a.rarity]}" />
-                      <span class="aug-rname">{augName.get(a.slug) ?? a.slug}</span>
+                      <span class="aug-rname">{augLabel(a.slug)}</span>
                       {#if a.tier}<i class="aug-rtier" style="color:{tierColor(a.tier)}">{a.tier}</i>{/if}
                     </div>
                   {/each}
@@ -611,6 +682,26 @@
                   {/if}
                   <div class="spells">{#each gameBuild?.summonerSpells ?? [] as sp}<img src={lol.spellView(sp).icon} alt={lol.spellView(sp).name} />{/each}</div>
                 </div>
+                {#if gbRuneAlts.length}
+                  <div class="gm-sub">Keystone alternatives</div>
+                  {#each gbRuneAlts as o}
+                    <div class="galt">
+                      {#if lol.perkIcon(o.keystoneId)}<img src={lol.perkIcon(o.keystoneId)} alt="" loading="lazy" />{/if}
+                      <span class="galt-n">{lol.perks.get(o.keystoneId)?.name ?? o.keystone ?? "Keystone"}</span>
+                      {#if o.winRate != null}<span class="galt-wr">{o.winRate}%</span>{/if}
+                    </div>
+                  {/each}
+                {/if}
+                {#if gbSpellAlts.length}
+                  <div class="gm-sub">Spell options</div>
+                  {#each gbSpellAlts as o}
+                    <div class="galt">
+                      {#each o.spells as sp}<img src={lol.spellView(sp).icon} alt={lol.spellView(sp).name} loading="lazy" />{/each}
+                      <span class="galt-n">{o.spells.map((sp) => lol.spellView(sp).name).join(" + ")}</span>
+                      {#if o.winRate != null}<span class="galt-wr">{o.winRate}%</span>{/if}
+                    </div>
+                  {/each}
+                {/if}
               {/if}
             </div>
           </div>
@@ -753,8 +844,8 @@
                     <span class="rar-tag" style="color:{RARITY_ACCENT[rar]}">{rar}</span>
                     <div class="augs">
                       {#each augmentTiers[rar].slice(0, 4) as a}
-                        <div class="aug" style="--rar:{RARITY_ACCENT[rar]}" title={a.slug}>
-                          <img src={augIcon(a.slug)} alt={a.slug} />
+                        <div class="aug" style="--rar:{RARITY_ACCENT[rar]}" title={a.name ?? a.slug}>
+                          <img src={augIcon(a.slug)} alt={a.name ?? a.slug} />
                           {#if a.tier}<i class="t" style="color:{tierColor(a.tier)}">{a.tier}</i>{/if}
                         </div>
                       {/each}
@@ -866,6 +957,9 @@
   .chip-meta .rar { font-style: normal; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
   .chip-meta .tier { font-style: normal; font-weight: 800; }
   .chip-meta .rank { font-style: normal; font-weight: 700; color: #8794a4; display: inline-flex; align-items: center; gap: 4px; }
+  /* Generic-pool tier: visibly weaker than a champion-specific recommendation. */
+  .chip-meta .gen { font-style: normal; font-weight: 700; font-size: 9px; letter-spacing: 0.05em; text-transform: uppercase; color: #93794a; background: rgba(147,121,74,0.16); border: 1px solid rgba(147,121,74,0.4); border-radius: 4px; padding: 0 5px; }
+  .aug-chip.generic .chip-meta .tier { opacity: 0.65; }
 
   /* Draggable build modules */
   .g-mod { position: absolute; width: fit-content; max-width: 270px; background: rgba(8,11,16,0.92); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); backdrop-filter: blur(14px) saturate(1.15); overflow: hidden; }
@@ -903,6 +997,14 @@
   .aug-row img { width: 26px; height: 26px; border-radius: 6px; border: 1.5px solid; background: #0a0d12; flex: none; }
   .aug-rname { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .aug-rtier { font-style: normal; font-weight: 800; font-size: 11px; flex: none; }
+  /* Generic-pool fallback: dim the tiers and flag the module so it never reads as champion data. */
+  .aug-gen-note { font-size: 10px; font-weight: 700; color: #93794a; background: rgba(147,121,74,0.14); border: 1px solid rgba(147,121,74,0.35); border-radius: 6px; padding: 4px 8px; }
+  .aug-list.generic .aug-rtier { opacity: 0.65; }
+  /* Keystone / spell alternative rows (runes module) */
+  .galt { display: flex; align-items: center; gap: 7px; }
+  .galt img { width: 20px; height: 20px; border-radius: 5px; background: #0b0e13; border: 1px solid rgba(255,255,255,0.1); }
+  .galt-n { flex: 1; min-width: 0; font-size: 10.5px; color: #aeb7c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .galt-wr { font-size: 10px; font-weight: 700; color: #2bd47e; font-variant-numeric: tabular-nums; }
 
   /* Module toggle chips (bottom-center, only while Tab is held) */
   .g-toggles { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 999px; background: rgba(8,11,16,0.86); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.15); }
