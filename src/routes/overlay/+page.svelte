@@ -279,16 +279,25 @@
     return mods;
   });
 
-  // Default layout (spread along the two side columns so modules don't cover the augment cards).
+  // Default layout: two side columns (so modules don't cover the augment cards), each stacked
+  // top-down by the rendered height of the modules above it. A module the user has dragged is
+  // out of the stack; the rest close up beneath it.
+  const COLS: Record<"left" | "right", string[]> = {
+    left: ["champ", "augments"],
+    right: ["items", "prismatics", "runes"],
+  };
+  const MOD_W = 290; // keep in sync with .g-mod max-width
+  let modH = $state<Record<string, number>>({});
   function defaultPos(id: string): Pos {
     const w = geo.clientW ?? 1280;
-    const right = Math.max(20, w - 286);
-    const left = 20;
-    const d: Record<string, Pos> = {
-      champ: { x: left, y: 80 }, augments: { x: left, y: 168 },
-      items: { x: right, y: 80 }, prismatics: { x: right, y: 250 }, runes: { x: right, y: 470 },
-    };
-    return d[id] ?? { x: left, y: 80 };
+    const col: "left" | "right" = COLS.left.includes(id) ? "left" : "right";
+    const x = col === "left" ? 20 : Math.max(20, w - MOD_W - 20);
+    let y = 80;
+    for (const other of COLS[col]) {
+      if (other === id) break;
+      if (enabledMods.has(other) && !modulePos[other]) y += (modH[other] ?? 0) + 12;
+    }
+    return { x, y };
   }
   // Clamp a stored/default position so the module always stays on-screen.
   function posOf(id: string): Pos {
@@ -621,6 +630,7 @@
           {#if enabledMods.has(mod.id)}
             {@const p = posOf(mod.id)}
             <div class="g-mod hit" class:dragging={drag?.id === mod.id}
+                 bind:clientHeight={modH[mod.id]}
                  style="left:{(geo.marginLeft ?? 0) + p.x}px; top:{(geo.marginTop ?? 0) + p.y}px">
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div class="gm-head" onpointerdown={(e) => startDrag(mod.id, e)}>
@@ -915,11 +925,14 @@
   :global(*:focus), :global(*:focus-visible) { outline: none !important; }
   .stage {
     position: fixed; inset: 0; color: #eef2f7; user-select: none;
-    font-family: system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
-    /* One surface recipe for every floating card. Static: rasterized once, never filtered. */
-    --surf: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0) 40%), rgba(9,12,17,0.94);
-    --surf-line: rgba(255,255,255,0.09);
-    --surf-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 12px 32px rgba(0,0,0,0.5);
+    font-family: "Hanken Grotesk", system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
+    /* One surface recipe for every floating card. Static: rasterized once, never filtered
+       (no backdrop-filter anywhere: it can't sample the game through a transparent window). */
+    --surf: linear-gradient(180deg, #141a24 0%, #0c1016 100%);
+    --surf-line: rgba(255,255,255,0.11);
+    --surf-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 0 0 1px rgba(0,0,0,0.55), 0 16px 40px rgba(0,0,0,0.6);
+    --acc: #2bd47e;
+    --acc-glow: rgba(43,212,126,0.5);
     --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   }
 
@@ -950,91 +963,98 @@
   /* Near-invisible opaque pixel (alpha ~2%) to keep DWM compositing the overlay over the game.
      Top-left so it never sits over meaningful HUD; pointer-events:none so it never eats clicks. */
   .occluder { position: fixed; top: 0; left: 0; width: 2px; height: 2px; background: rgba(128,128,128,0.02); pointer-events: none; }
-  /* overflow stays visible so the "best" tab can sit above the card's top edge */
-  .aug-chip { position: absolute; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1.5px solid var(--rar); background: linear-gradient(180deg, color-mix(in srgb, var(--rar) 9%, transparent), transparent 55%), rgba(8,11,16,0.94); box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 8px 24px rgba(0,0,0,0.55), 0 0 18px -8px var(--rar); }
-  /* square the top-left corner so the gold tab connects flush; gold border merges with the tab */
-  .aug-chip.best { border-color: #ffd86b; box-shadow: 0 0 0 1px #ffd86b, 0 10px 26px rgba(0,0,0,0.55), 0 0 22px -6px rgba(255,216,107,0.7); border-top-left-radius: 0; }
-  /* "Best for X" pulled OUT of the card into a tab attached above the top-left corner */
-  .chip-best { position: absolute; bottom: 100%; left: -1.5px; display: flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 8px 8px 0 0; background: linear-gradient(180deg, #ffe38f, #f5c94e); color: #1a1205; font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
-  .chip-head { display: flex; align-items: center; gap: 8px; }
-  .chip-icon { width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--rar); flex: none; background: #0a0d12; box-shadow: 0 0 10px -4px var(--rar); }
-  .chip-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-  .chip-name b { font-size: 13px; font-weight: 700; }
-  .chip-meta { display: flex; gap: 6px; font-size: 10px; }
-  .chip-meta .rar { font-style: normal; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
-  .chip-meta .tier { font-style: normal; font-weight: 800; }
-  .chip-meta .rank { font-style: normal; font-weight: 700; color: #8794a4; display: inline-flex; align-items: center; gap: 4px; }
-  /* Generic-pool tier: visibly weaker than a champion-specific recommendation. */
-  .chip-meta .gen { font-style: normal; font-weight: 700; font-size: 9px; letter-spacing: 0.05em; text-transform: uppercase; color: #93794a; background: rgba(147,121,74,0.16); border: 1px solid rgba(147,121,74,0.4); border-radius: 4px; padding: 0 5px; }
-  .aug-chip.generic .chip-meta .tier { opacity: 0.65; }
 
-  /* Draggable build modules */
-  .g-mod { position: absolute; width: fit-content; max-width: 270px; background: var(--surf); border: 1px solid var(--surf-line); border-radius: 12px; box-shadow: var(--surf-shadow); overflow: hidden; animation: pop 0.14s var(--ease); }
-  .g-mod.dragging { border-color: rgba(43,212,126,0.6); box-shadow: var(--surf-shadow), 0 0 0 1px rgba(43,212,126,0.25), 0 0 24px -8px rgba(43,212,126,0.6); }
-  .gm-head { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-bottom: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.025); cursor: grab; touch-action: none; }
+  /* ---- Augment chips: one per detected card, anchored above it. Rarity-tinted header wash,
+     glowing icon, badge-style tier. overflow stays visible for the "best" pill on top. ---- */
+  .aug-chip { position: absolute; min-width: 196px; border-radius: 12px; background: var(--surf); border: 1px solid color-mix(in srgb, var(--rar) 55%, transparent); box-shadow: var(--surf-shadow), 0 0 28px -8px var(--rar); }
+  .aug-chip::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(180deg, color-mix(in srgb, var(--rar) 16%, transparent), transparent 65%); pointer-events: none; }
+  .aug-chip.best { border-color: #ffd86b; box-shadow: var(--surf-shadow), 0 0 0 1px rgba(255,216,107,0.35), 0 0 36px -6px rgba(255,216,107,0.85); }
+  .aug-chip.best::before { background: linear-gradient(180deg, rgba(255,216,107,0.18), transparent 65%); }
+  .chip-best { position: absolute; top: -11px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 3px 11px; border-radius: 999px; background: linear-gradient(180deg, #ffe694, #efbe45); color: #1a1205; font-size: 9px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.5); }
+  .chip-head { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 10px; }
+  .chip-icon { width: 42px; height: 42px; border-radius: 10px; border: 1.5px solid var(--rar); background: #070a0e; flex: none; box-shadow: 0 0 16px -4px var(--rar), 0 4px 10px rgba(0,0,0,0.5); }
+  .chip-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; gap: 4px; }
+  .chip-name b { font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; }
+  .chip-meta { display: flex; align-items: center; gap: 5px; font-size: 10px; }
+  .chip-meta i { font-style: normal; }
+  .chip-meta .rar { text-transform: uppercase; font-weight: 800; letter-spacing: 0.08em; font-size: 9px; }
+  .chip-meta .tier { font-weight: 800; font-size: 10.5px; padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, currentColor 20%, transparent); border: 1px solid color-mix(in srgb, currentColor 45%, transparent); line-height: 16px; }
+  .chip-meta .rank { font-weight: 700; color: #8794a4; }
+  /* Generic-pool tier: visibly weaker than a champion-specific recommendation. */
+  .chip-meta .gen { font-weight: 700; font-size: 8.5px; letter-spacing: 0.06em; text-transform: uppercase; color: #a08650; background: rgba(160,134,80,0.14); border: 1px solid rgba(160,134,80,0.4); border-radius: 4px; padding: 0 5px; line-height: 15px; }
+  .aug-chip.generic .chip-meta .tier { opacity: 0.6; }
+
+  /* ---- Draggable build modules ---- */
+  .g-mod { position: absolute; width: fit-content; min-width: 200px; max-width: 290px; background: var(--surf); border: 1px solid var(--surf-line); border-radius: 12px; box-shadow: var(--surf-shadow); overflow: hidden; animation: pop 0.14s var(--ease); }
+  .g-mod.dragging { border-color: rgba(43,212,126,0.7); box-shadow: var(--surf-shadow), 0 0 0 1px rgba(43,212,126,0.3), 0 0 30px -6px var(--acc-glow); }
+  .gm-head { display: flex; align-items: center; gap: 8px; padding: 8px 11px; cursor: grab; touch-action: none; background: linear-gradient(180deg, rgba(43,212,126,0.12), rgba(43,212,126,0.02)); border-bottom: 1px solid rgba(43,212,126,0.22); }
   .gm-head:active { cursor: grabbing; }
-  .gm-head:hover .gm-grip { color: #2bd47e; }
-  .gm-grip { color: #5b6675; font-size: 12px; transition: color 0.12s; }
-  .gm-title { font-size: 12px; font-weight: 700; }
-  .gm-tier { font-style: normal; font-weight: 800; font-size: 11px; }
-  .gm-title { margin-right: auto; }
+  .gm-grip { color: rgba(43,212,126,0.65); font-size: 12px; transition: color 0.12s; }
+  .gm-head:hover .gm-grip { color: var(--acc); }
+  .gm-title { margin-right: auto; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.09em; color: #e6ebf1; }
+  .gm-tier { font-style: normal; font-weight: 800; font-size: 10.5px; padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, currentColor 20%, transparent); border: 1px solid color-mix(in srgb, currentColor 45%, transparent); line-height: 16px; }
   /* Bounded height + scroll so a module can hold ALL the data (every augment / item / round)
      without overwhelming the screen - scroll within while holding Tab. */
-  .gm-body { padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; }
-  .gm-body::-webkit-scrollbar { width: 8px; }
-  .gm-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
-  .gm-sub { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #8c96a6; }
-  .gm-champ { display: flex; align-items: center; gap: 9px; }
-  .gm-por { width: 36px; height: 36px; border-radius: 8px; border: 1px solid rgba(43,212,126,0.4); box-shadow: 0 0 12px -4px rgba(43,212,126,0.6); }
-  .gm-cstat { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #aeb7c4; }
-  .gm-cstat b { color: #2bd47e; }
-  .gm-cstat .dim { color: #7f8a99; font-size: 10px; }
-  .gm-skills { display: flex; align-items: center; gap: 3px; font-weight: 800; }
+  .gm-body { padding: 10px 11px 11px; display: flex; flex-direction: column; gap: 7px; max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; }
+  .gm-body::-webkit-scrollbar { width: 6px; }
+  .gm-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 4px; }
+  .gm-sub { font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.11em; color: #6f7a89; margin-top: 3px; }
+  .gm-sub:first-child { margin-top: 0; }
+  .gm-champ { display: flex; align-items: center; gap: 10px; }
+  .gm-por { width: 40px; height: 40px; border-radius: 9px; border: 1px solid rgba(43,212,126,0.45); box-shadow: 0 0 16px -4px var(--acc-glow); }
+  .gm-cstat { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: #aeb7c4; }
+  .gm-cstat b { color: var(--acc); font-size: 13px; }
+  .gm-cstat .dim { color: #7f8a99; font-size: 10.5px; }
+  .gm-skills { display: flex; align-items: center; gap: 4px; font-weight: 800; font-size: 12px; }
   .gm-skills i { font-style: normal; }
   .gm-skills em { font-style: normal; color: #5b6675; font-weight: 500; }
-  .items.wrap { flex-wrap: wrap; }
+  .items.wrap { flex-wrap: wrap; gap: 5px; }
+  .g-mod .items { margin-top: 0; }
+  .g-mod .items img { width: 38px; height: 38px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); background: #070a0e; }
 
   /* Augments module: rarity tabs + named list */
-  .aug-tabs { display: flex; gap: 5px; }
-  .aug-tab { flex: 1; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #aeb7c4; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 7px; padding: 4px 5px; cursor: pointer; }
-  .aug-tab.on { color: var(--rar); border-color: var(--rar); background: color-mix(in srgb, var(--rar) 12%, transparent); box-shadow: 0 0 12px -6px var(--rar); }
-  .aug-tn { opacity: 0.6; font-weight: 600; }
-  .aug-list { display: flex; flex-direction: column; gap: 2px; min-width: 214px; }
-  .aug-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 6px; }
+  .aug-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.06); }
+  .aug-tab { flex: 1; font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #8c96a6; background: none; border: 1px solid transparent; border-radius: 7px; padding: 5px 4px; cursor: pointer; transition: color 0.1s, background 0.1s; }
+  .aug-tab:hover { color: #dfe6ee; }
+  .aug-tab.on { color: var(--rar); border-color: color-mix(in srgb, var(--rar) 40%, transparent); background: color-mix(in srgb, var(--rar) 14%, transparent); box-shadow: 0 0 14px -6px var(--rar); }
+  .aug-tn { opacity: 0.55; font-weight: 600; }
+  .aug-list { display: flex; flex-direction: column; gap: 2px; min-width: 226px; }
+  .aug-row { display: flex; align-items: center; gap: 9px; padding: 4px 5px; border-radius: 8px; }
   .aug-row:hover { background: rgba(255,255,255,0.06); }
-  .aug-row:first-child .aug-rtier { text-shadow: 0 0 8px currentColor; }
-  .aug-row img { width: 26px; height: 26px; border-radius: 6px; border: 1.5px solid; background: #0a0d12; flex: none; }
-  .aug-rname { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .aug-rtier { font-style: normal; font-weight: 800; font-size: 11px; flex: none; }
+  .aug-row img { width: 28px; height: 28px; border-radius: 7px; border: 1.5px solid; background: #070a0e; flex: none; }
+  .aug-rname { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .aug-rtier { font-style: normal; font-weight: 800; font-size: 10.5px; flex: none; padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, currentColor 18%, transparent); border: 1px solid color-mix(in srgb, currentColor 40%, transparent); line-height: 16px; }
   /* Generic-pool fallback: dim the tiers and flag the module so it never reads as champion data. */
-  .aug-gen-note { font-size: 10px; font-weight: 700; color: #93794a; background: rgba(147,121,74,0.14); border: 1px solid rgba(147,121,74,0.35); border-radius: 6px; padding: 4px 8px; }
-  .aug-list.generic .aug-rtier { opacity: 0.65; }
+  .aug-gen-note { font-size: 10px; font-weight: 700; color: #a08650; background: rgba(160,134,80,0.14); border: 1px solid rgba(160,134,80,0.35); border-radius: 7px; padding: 5px 9px; }
+  .aug-list.generic .aug-rtier { opacity: 0.6; }
   /* Keystone / spell alternative rows (runes module) */
   .galt { display: flex; align-items: center; gap: 7px; }
-  .galt img { width: 20px; height: 20px; border-radius: 5px; background: #0b0e13; border: 1px solid rgba(255,255,255,0.1); }
-  .galt-n { flex: 1; min-width: 0; font-size: 10.5px; color: #aeb7c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .galt-wr { font-size: 10px; font-weight: 700; color: #2bd47e; font-variant-numeric: tabular-nums; }
+  .galt img { width: 22px; height: 22px; border-radius: 6px; background: #070a0e; border: 1px solid rgba(255,255,255,0.1); }
+  .galt-n { flex: 1; min-width: 0; font-size: 11px; color: #aeb7c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .galt-wr { font-size: 10.5px; font-weight: 700; color: var(--acc); font-variant-numeric: tabular-nums; }
 
-  /* Module toggle chips (bottom-center, only while Tab is held) */
-  .g-toggles { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 999px; background: var(--surf); border: 1px solid var(--surf-line); box-shadow: var(--surf-shadow); animation: pop 0.14s var(--ease); }
-  .g-chip { font-size: 11px; font-weight: 600; color: #aeb7c4; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: background 0.1s, color 0.1s, border-color 0.1s; }
-  .g-chip:hover { background: rgba(255,255,255,0.12); color: #eef2f7; }
-  .g-chip.on { color: #06120c; background: linear-gradient(180deg, #3ae497, #22c47a); border-color: #2bd47e; box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 0 14px -5px rgba(43,212,126,0.8); }
-  .g-toggle-tip { font-size: 11px; color: #8c96a6; padding: 2px 6px; }
-  /* Style switcher sits just above the module toggles */
-  .g-styles { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 999px; background: var(--surf); border: 1px solid var(--surf-line); box-shadow: var(--surf-shadow); max-width: 80vw; overflow-x: auto; animation: pop 0.14s var(--ease); }
-  .g-styles-lbl { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #6f7a89; padding-right: 2px; flex: none; }
+  /* ---- Bottom dock (only while Tab is held): style row above the module toggles ---- */
+  .g-toggles, .g-styles { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: var(--surf); border: 1px solid var(--surf-line); box-shadow: var(--surf-shadow); animation: pop 0.14s var(--ease); }
+  .g-toggles { bottom: 18px; gap: 6px; padding: 7px; border-radius: 13px; }
+  .g-styles { bottom: 68px; gap: 5px; padding: 5px 8px; border-radius: 10px; max-width: 80vw; overflow-x: auto; }
+  .g-styles::-webkit-scrollbar { height: 0; }
+  .g-chip { font-size: 11.5px; font-weight: 700; color: #b9c3cf; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 7px 14px; cursor: pointer; white-space: nowrap; transition: background 0.1s, color 0.1s, border-color 0.1s; }
+  .g-chip:hover { background: rgba(255,255,255,0.1); color: #eef2f7; border-color: rgba(255,255,255,0.16); }
+  .g-chip.on { color: #06120c; background: linear-gradient(180deg, #3ae497, #1fbf74); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255,255,255,0.3), 0 0 18px -4px var(--acc-glow); }
+  .g-styles .g-chip { font-size: 10.5px; font-weight: 600; padding: 4px 10px; border-radius: 6px; }
+  .g-toggle-tip { font-size: 11.5px; color: #8c96a6; padding: 4px 8px; }
+  .g-styles-lbl { font-size: 9px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--acc); padding: 0 4px 0 2px; flex: none; }
 
-  /* Debug-only HUD (bottom-right, out of the toggle bar's way) */
-  .g-hud { position: absolute; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; }
-  .g-mini { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); color: #eef2f7; font-weight: 600; font-size: 11px; padding: 4px 11px; border-radius: 999px; cursor: pointer; }
+  /* Debug-only HUD (bottom-right, out of the dock's way) */
+  .g-hud { position: absolute; right: 16px; bottom: 18px; display: flex; align-items: center; gap: 8px; }
+  .g-mini { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); color: #eef2f7; font-weight: 700; font-size: 11px; padding: 5px 12px; border-radius: 999px; cursor: pointer; }
   .g-mini:disabled { opacity: 0.6; cursor: default; }
   .g-mini.off { background: rgba(255,120,120,0.14); border-color: rgba(255,120,120,0.4); color: #ffb0b0; }
-  .g-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: #ffb84d; border: 1px solid rgba(255,184,77,0.5); border-radius: 999px; padding: 3px 8px; }
+  .g-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.1em; color: #ffb84d; border: 1px solid rgba(255,184,77,0.5); border-radius: 999px; padding: 4px 9px; }
 
   /* Rail + cards (content-sized, left-anchored just inside the client edge, growing outward) */
   .rail { position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-  .card { width: fit-content; max-width: 332px; background: var(--surf); border: 1px solid var(--surf-line); border-radius: 12px; padding: 11px; box-shadow: var(--surf-shadow); animation: pop 0.16s var(--ease); }
+  .card { width: fit-content; max-width: 332px; background: var(--surf); border: 1px solid var(--surf-line); border-radius: 13px; padding: 12px; box-shadow: var(--surf-shadow); animation: pop 0.16s var(--ease); }
 
   .m-head { display: flex; align-items: center; gap: 9px; }
   .portrait { width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(43,212,126,0.4); box-shadow: 0 0 12px -4px rgba(43,212,126,0.6); }
@@ -1081,7 +1101,9 @@
   .apply.glow::after { content: ""; position: absolute; inset: -2px; border-radius: 11px; border: 2px solid #2bd47e; pointer-events: none; animation: ring 1.4s var(--ease) infinite; }
   @keyframes ring { 0% { opacity: 0.7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.12, 1.35); } }
 
-  .c-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #8c96a6; }
+  .c-title { display: flex; align-items: center; gap: 7px; font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: #9aa5b4; }
+  .c-title::before { content: ""; width: 3px; height: 11px; border-radius: 2px; background: var(--acc); box-shadow: 0 0 8px var(--acc-glow); }
+  .c-title.bad::before { background: #ff8a8a; box-shadow: 0 0 8px rgba(255,138,138,0.5); }
   .c-title.bad { color: #ff8a8a; }
   .c-title.good { color: #2bd47e; }
   .c-row { display: flex; align-items: center; gap: 9px; }
@@ -1092,7 +1114,7 @@
   .aug { position: relative; }
   .aug img { width: 36px; height: 36px; border-radius: 8px; border: 1.5px solid var(--rar); background: #0a0d12; box-shadow: 0 0 10px -5px var(--rar); transition: transform 0.14s var(--ease); }
   .aug:hover img { transform: translateY(-2px) scale(1.06); }
-  .aug .t { position: absolute; right: -3px; bottom: -4px; font-style: normal; font-size: 10px; font-weight: 800; background: #0a0d12; border-radius: 4px; padding: 0 3px; }
+  .aug .t { position: absolute; right: -4px; bottom: -5px; font-style: normal; font-size: 9.5px; font-weight: 800; background: #0a0d12; border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 5px; padding: 0 4px; line-height: 14px; }
 
   /* Augments grouped by rarity */
   .arow { display: flex; align-items: center; gap: 9px; margin-top: 9px; }
