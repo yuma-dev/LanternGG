@@ -1034,7 +1034,10 @@
   .galt-wr { font-size: 10.5px; font-weight: 700; color: var(--acc); font-variant-numeric: tabular-nums; }
 
   /* ---- Bottom dock (only while Tab is held): style row above the module toggles ---- */
-  .g-toggles, .g-styles { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: var(--surf); border: 1px solid var(--surf-line); box-shadow: var(--surf-shadow); animation: pop 0.14s var(--ease); }
+  /* The dock is centered with translateX(-50%), so it gets its own entrance that keeps that
+     offset in both keyframes - the generic pop starts at x=0 and would slide in from the right. */
+  .g-toggles, .g-styles { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: var(--surf); border: 1px solid var(--surf-line); box-shadow: var(--surf-shadow); animation: rise-center 0.16s var(--ease); }
+  @keyframes rise-center { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
   .g-toggles { bottom: 18px; gap: 6px; padding: 7px; border-radius: 13px; }
   .g-styles { bottom: 68px; gap: 5px; padding: 5px 8px; border-radius: 10px; max-width: 80vw; overflow-x: auto; }
   .g-styles::-webkit-scrollbar { height: 0; }
