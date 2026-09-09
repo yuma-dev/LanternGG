@@ -42,6 +42,7 @@ if (BACKEND === "rebrowser") {
 }
 
 const { championRoster, buildUrl, noRuneMode, latestVersion } = require("./lib/metasrc");
+const { buildSig, readJsonSafe } = require("./lib/sig");
 const { pageReady, extractBuild, augmentsReady, extractAugments, extractAugmentDescriptions } = require("./lib/extract");
 
 const OUT = process.env.OUT || path.join(__dirname, "data");
@@ -252,7 +253,7 @@ async function main() {
   }
 
   const manifest = { generatedAt: new Date(t0).toISOString(), patch: version, champions: {} };
-  let okC = 0, failC = 0, skipC = 0, ndC = 0, pages = 0;
+  let okC = 0, failC = 0, skipC = 0, ndC = 0, dupC = 0, pages = 0;
 
   for (const champ of roster) {
     const entry = { name: champ.name, key: champ.key, icon: champ.icon, modes: {} };
@@ -276,22 +277,30 @@ async function main() {
 
       const styles = (rec.availableStyles || []).filter((s) => s.param !== "recommended");
       const dataStyles = [{ param: "recommended", label: "Recommended" }]; // recommended has data
-      let did = 0, nd = 0;
+      const recSig = buildSig(rec);
+      let did = 0, nd = 0, dup = 0;
       // Survey mode: only load the recommended page (to read the style list) - used to size a
       // full run cheaply without scraping every style.
       for (const st of process.env.COUNT_ONLY ? [] : styles) {
-        if (!forceAll && has(mode, champ.slug, st.param)) { skipC++; dataStyles.push(st); continue; }
+        const stFile = path.join(OUT, "builds", mode, champ.slug, `${st.param}.json`);
+        if (!forceAll && has(mode, champ.slug, st.param)) {
+          // Resume path. An already-written file can still be a duplicate of recommended, left by
+          // a run made while metasrc was ignoring ?build= - delete it so the app stops offering it.
+          if (buildSig(readJsonSafe(stFile)) === recSig) { fs.unlinkSync(stFile); dup++; dupC++; continue; }
+          skipC++; dataStyles.push(st); continue;
+        }
         await sleep(jitter());
         const sb = await loadBuild(page, buildUrl(champ.slug, mode, st.param), mode);
         pages++;
-        if (sb && sb.itemBlocks?.length) { writeJson(path.join(OUT, "builds", mode, champ.slug, `${st.param}.json`), sb); okC++; did++; dataStyles.push(st); }
+        if (sb && sb.itemBlocks?.length && buildSig(sb) === recSig) { dup++; dupC++; } // page ignored ?build=
+        else if (sb && sb.itemBlocks?.length) { writeJson(stFile, sb); okC++; did++; dataStyles.push(st); }
         else if (sb && sb.noData) { nd++; ndC++; } // legitimately empty for this champ/patch - skip quietly
         else { failC++; process.stdout.write(`    ✗ ${champ.slug}/${mode}/${st.param} (${sb ? "no itemBlocks" : "null/challenged"})\n`); }
       }
       // Record only styles that actually have data, so the app offers real options (not metasrc's
       // full list of mostly-empty variants). Survey mode keeps the raw list for sizing.
       entry.modes[mode] = { styles: process.env.COUNT_ONLY ? rec.availableStyles || [] : dataStyles };
-      process.stdout.write(`  ✓ ${champ.slug}/${mode} (+${did} styles, ${nd} no-data)\n`);
+      process.stdout.write(`  ✓ ${champ.slug}/${mode} (+${did} styles, ${nd} no-data, ${dup} dup)\n`);
      } catch (e) {
        // One flaky page (e.g. a mid-evaluate navigation) must never abort the whole scan -
        // log it, count it, and carry on; the next run's resume fills the gap.
@@ -305,7 +314,7 @@ async function main() {
 
   if (!cdp) await ctx.close();
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
-  notify("done", `Scan complete in ${mins} min - patch ${version}. ${okC} builds saved, ${ndC} no-data, ${failC} failed, ${skipC} skipped, ${pages} page loads across ${roster.length} champions × ${MODES.length} modes.`);
+  notify("done", `Scan complete in ${mins} min - patch ${version}. ${okC} builds saved, ${ndC} no-data, ${dupC} duplicate-of-recommended, ${failC} failed, ${skipC} skipped, ${pages} page loads across ${roster.length} champions × ${MODES.length} modes.`);
   process.exit(0); // the CDP connection would otherwise keep the process alive
 }
 

@@ -20,8 +20,12 @@ async function championRoster(version) {
 }
 
 // Build the metasrc build-page URL. v1: no lane dimension (SR resolves to the main role).
+//
+// metasrc moved builds from `/lol[/<mode>]/build/<slug>` to `/lol[/<mode>]/champions/<slug>/build`
+// (the old form 301s to the new one AND drops the query string, so a legacy `?build=<style>` URL
+// silently lands on the recommended page). Always emit the new form.
 function buildUrl(slug, mode, style) {
-  const path = mode === "sr" ? `/lol/build/${slug}` : `/lol/${mode}/build/${slug}`;
+  const path = mode === "sr" ? `/lol/champions/${slug}/build` : `/lol/${mode}/champions/${slug}/build`;
   const base = `https://www.metasrc.com${path}`;
   return style && style !== "recommended" ? `${base}?build=${style}` : base;
 }

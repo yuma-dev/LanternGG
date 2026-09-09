@@ -112,5 +112,11 @@ Known gaps / refinements:
 - `additional_browser_args` breaks WebView2 navigation in this wry version - don't use it.
 - `fetch(..., {keepalive:true})` caps bodies at 64KB - omit for large POSTs.
 - The init script is a Rust `r##"..."##` raw string (the JS contains `"#`).
-- Push side: one dedicated rune page + one item set, replaced each time (never accumulate →
-  avoids "Max pages reached" / 413). Auto-push fires on LOCK, never hover.
+- Push side: one dedicated rune page, replaced each time (never accumulate → avoids
+  "Max pages reached" / 413). Auto-push fires on LOCK, never hover.
+- Item sets go to DISK (`Config/Global/Recommended/LanternGG-<style>.json`), not the LCU account
+  store - only the disk files honour `priority`, which is what auto-selects ours in the shop. One
+  file per style with data, since the client reads item sets at game START: a style not on disk by
+  then can never be reached, and writing them all is what lets you change build mid-game from the
+  shop dropdown. Only the applied style gets `priority` + the top `sortrank`. Our own stale files
+  are swept each push (matched by the two-separator title), other apps' are left alone.

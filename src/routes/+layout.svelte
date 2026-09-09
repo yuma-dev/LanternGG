@@ -9,6 +9,15 @@
   // kind we were missing.
   installGlobalCapture();
 
+  // Kill the WebView2 default context menu in both windows. On the overlay a right-click was
+  // opening "Print" / "Save as" over the game; in the app it is a browser menu that belongs to
+  // no part of the UI. The overlay additionally passes right-clicks through to the game (see
+  // the mouse hook in src-tauri/src/hotkeys.rs) - this is the second half of that, for the
+  // frames where the click still reaches the webview.
+  if (typeof document !== "undefined") {
+    document.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+
   let { children } = $props();
 </script>
 

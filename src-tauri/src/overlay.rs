@@ -125,6 +125,10 @@ pub fn open_overlay(app: &AppHandle) -> tauri::Result<()> {
     {
         set_overlay_exstyle(&win);
         disable_window_animations(&win);
+        // The mouse hook needs the raw handle to drop hit-testing on right-click.
+        if let Ok(hwnd) = win.hwnd() {
+            crate::hotkeys::set_overlay_hwnd(hwnd.0 as isize);
+        }
     }
     Ok(())
 }
@@ -201,7 +205,6 @@ fn tracker_loop(app: AppHandle) {
     crate::hotkeys::start(); // observe-only Tab/F8 watch for in-game interaction
 
     let mut shown = false;
-    let mut ignoring = true; // current click-through state
     // Screen position of the flip-breaker pixel while it's up (None = hidden). See flipbreak.rs.
     let mut breaker_at: Option<(i32, i32)> = None;
     let mut last_diag = Instant::now() - Duration::from_secs(10);
@@ -301,7 +304,7 @@ fn tracker_loop(app: AppHandle) {
                     }),
                 );
                 context = "game";
-                interact_tick(&app, &overlay, "game", ox, oy, scale, &mut last_tab, &mut ignoring);
+                interact_tick(&app, &overlay, "game", ox, oy, scale, &mut last_tab);
             }
             continue;
         } else if shown && last_geom.is_some() && client.is_none() {
@@ -594,7 +597,7 @@ fn tracker_loop(app: AppHandle) {
             continue;
         }
 
-        interact_tick(&app, &overlay, context, ox, oy, scale, &mut last_tab, &mut ignoring);
+        interact_tick(&app, &overlay, context, ox, oy, scale, &mut last_tab);
     }
 }
 
@@ -611,7 +614,6 @@ fn interact_tick(
     oy: i32,
     scale: f64,
     last_tab: &mut bool,
-    ignoring: &mut bool,
 ) {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
@@ -640,11 +642,21 @@ fn interact_tick(
     }
 
     // --- Click-through toggle from cursor position vs the page's card rects ---
+    // Right-click forced the overlay click-through from inside the mouse hook, which tao does not
+    // know about. Re-assert the ignore state once the button is up so tao's cached flags match
+    // reality again; otherwise it treats the next toggle as a no-op and the overlay never becomes
+    // interactive again.
+    if crate::hotkeys::take_forced_click_through() {
+        let _ = overlay.set_ignore_cursor_events(true);
+    }
     // In game the only interactive surface is the Tab-hold panel, so gate on OUR Tab state rather
     // than waiting for the page to clear its hit rects: releasing Tab makes the overlay click-through
     // on the very next poll (~16ms) instead of after the JS round-trip that re-reports rects - which
     // is what let the first post-Tab click land on the overlay instead of the game.
-    let interactive_ctx = context != "game" || tab;
+    // A held right mouse button always wins: the mouse hook has already made the overlay
+    // click-through for that click, and re-asserting interactivity mid-drag would grab the
+    // button back off the game.
+    let interactive_ctx = (context != "game" || tab) && !crate::hotkeys::rmb_down();
     // A few logical px of slop around each rect so a click that just barely catches an edge (or
     // lands a frame before the cursor poll catches up) still registers as "on a card" instead of
     // slipping through to the app underneath.
@@ -664,8 +676,10 @@ fn interact_tick(
                     && (p.y as f64) < ry + h * scale + 2.0 * m
             })
         };
-    // interactive over a card, click-through everywhere else
-    if inside == *ignoring {
+    // Interactive over a card, click-through everywhere else. The real ex-style is the source of
+    // truth rather than a cached flag: the mouse hook sets WS_EX_TRANSPARENT behind our back on
+    // right-click, and WebView2/Tauri have been seen clobbering the bits too.
+    if inside == is_click_through(overlay) {
         // A failure here leaves the transparent overlay eating every click in the gaps, which
         // looks like the game has locked up. Worth a line.
         if let Err(e) = overlay.set_ignore_cursor_events(!inside) {
@@ -677,7 +691,16 @@ fn interact_tick(
                 "set_ignore_cursor_events() failed"
             );
         }
-        *ignoring = !inside;
+    }
+}
+
+/// Does the overlay currently ignore the cursor (WS_EX_TRANSPARENT set)?
+#[cfg(windows)]
+fn is_click_through(win: &tauri::WebviewWindow) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TRANSPARENT};
+    match win.hwnd() {
+        Ok(hwnd) => unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & (WS_EX_TRANSPARENT.0 as isize) != 0 },
+        Err(_) => true,
     }
 }
 

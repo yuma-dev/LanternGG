@@ -38,12 +38,49 @@ works:
 run.sh              start Xvfb + a normal headed Chrome (debug port 9222) + run scrape.js attached
 scrape.js           the scraper (builds + augments)
 serve.js            static CORS file server for ./data  (port 8787)
+prune-dupes.js      one-off repair: delete style builds identical to recommended + fix manifest
 notify-discord.sh   NOTIFY_CMD hook -> DMs Discord via the Arsonist bot token
 lib/extract.js      in-page extractors (run via page.evaluate): build pages + augment tier list
 lib/metasrc.js      champion roster (from Data Dragon) + metasrc URL builder
+lib/sig.js          build content fingerprint (used to spot styles that are really recommended)
 diag.js             one-off: dump a build page's structure (debugging)
 data/               OUTPUT (git-ignored) - see "Data layout"
 .profile/           Playwright persistent profile (mostly unused now; CDP path uses Chrome's own)
+```
+
+---
+
+## metasrc URLs and the style-variant breakage (2026-09)
+
+Two separate things changed on metasrc's side, both of which silently poisoned the data:
+
+1. **Builds moved** from `/lol[/<mode>]/build/<slug>` to `/lol[/<mode>]/champions/<slug>/build`.
+   The old form 301s to the new one **and drops the query string**, so a legacy `?build=<style>`
+   URL lands on the recommended page. `lib/metasrc.js` now emits the new form, and
+   `lib/extract.js` parses champion/lane out of both shapes (on the new path the old parser
+   returned champion `"build"`).
+2. **`?build=<style>` no longer varies the page** - mechanism NOT established. Observed: loading
+   the new URL with `?build=ap` leaves metasrc's own "Build Style:" selector reading
+   "Recommended" and the items unchanged, and every response comes back `cf-cache-status: HIT`
+   whatever the param (cache busters and `Cache-Control: no-cache` included). That is consistent
+   with an edge cache keyed on the path only, but it was never confirmed by driving the site's
+   own Build Style dropdown as a user - a consent wall blocked that test. metasrc has since moved
+   the style picker from plain links to a dropdown, so the param may simply no longer be the
+   mechanism. **Find out before assuming styles are gone for good.**
+
+Whatever the cause, every style scraped "successfully" and wrote a copy of the recommended build,
+and the app showed a dozen style chips that all rendered the same thing. `lib/sig.js` fingerprints
+a build's actual content, and `scrape.js` now **drops a style whose build is identical to
+recommended** - not written, not listed in the manifest. That is worth keeping either way: a style
+that is byte-for-byte recommended is not worth offering. If the real fetch mechanism is found (or
+metasrc starts honouring the param again), the styles reappear on their own with no code change.
+
+To repair data written before that check existed (without re-scraping ~6000 pages):
+
+```bash
+cd ~/lantern-server
+DRY=1 node prune-dupes.js      # report what would go
+node prune-dupes.js            # delete the duplicates + rewrite manifest.json
 ```
 
 ---

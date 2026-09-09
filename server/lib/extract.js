@@ -116,11 +116,16 @@ function extractBuild() {
 
   var txt = (document.body.innerText || "");
   var path = location.pathname;
-  var laneM = path.match(/\/lol\/(?:[a-z]+\/)?build\/[a-z0-9]+\/([a-z]+)/);
+  // Champion + lane come from the path. metasrc's current layout is
+  // /lol[/<mode>]/champions/<slug>[/<lane>]/build; the legacy /lol[/<mode>]/build/<slug>[/<lane>]
+  // form is still matched so an old cached page doesn't extract as champion "build".
+  var locM =
+    path.match(/\/lol\/(?:[a-z]+\/)?champions\/([a-z0-9]+)(?:\/([a-z]+))?\/build/) ||
+    path.match(/\/lol\/(?:[a-z]+\/)?build\/([a-z0-9]+)(?:\/([a-z]+))?/);
   return {
-    champion: path.replace(/\/(counters|synergies|runes|stats)$/, "").split("/").filter(Boolean).pop(),
+    champion: locM ? locM[1] : path.replace(/\/(counters|synergies|runes|stats)$/, "").split("/").filter(Boolean).pop(),
     mode: /\/lol\/(arena|aram|urf|mayhem)\//.test(path) ? path.match(/\/lol\/(arena|aram|urf|mayhem)\//)[1] : "sr",
-    lane: laneM ? laneM[1] : null,
+    lane: locM && locM[2] ? locM[2] : null,
     rank: (location.search.match(/[?&]ranks=([a-z0-9+]+)/) || [])[1] || "all",
     region: (location.search.match(/[?&]region=([a-z0-9]+)/) || [])[1] || "all",
     style: styleParam, availableStyles: availableStyles,

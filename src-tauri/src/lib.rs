@@ -305,7 +305,67 @@ fn build_item_blocks(b: &Value) -> Vec<(String, Vec<i64>)> {
         .unwrap_or_default()
 }
 
-/// Write our build as an item set into the on-disk `Config` files the in-game shop actually reads,
+/// The champion slug of a build, from either shape it comes in: raw off the homeserver
+/// (`champion` is the slug string) or enriched for the UI (`champion` is an object).
+fn build_slug(b: &Value) -> Option<String> {
+    b.pointer("/champion/slug")
+        .and_then(|v| v.as_str())
+        .or_else(|| b.get("champion").and_then(|v| v.as_str()))
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
+/// Every item set to write for this champion+mode: the build being applied, plus one per other
+/// style the manifest lists. The alternates are fetched concurrently - this runs on champ-select
+/// lock, where a serial round trip per style would add most of a second before the applied set
+/// lands on disk.
+///
+/// A style whose build has no buyable blocks is dropped rather than written as an empty set.
+#[cfg(windows)]
+async fn style_item_sets(build: &Value, slug: &str, name: &str, mode: &str) -> Vec<DiskItemSet> {
+    let active = build.get("style").and_then(|v| v.as_str()).unwrap_or("recommended").to_string();
+    let mut sets = vec![DiskItemSet {
+        style: active.clone(),
+        title: format!("{name} \u{b7} {} \u{b7} {}", mode_label(mode), style_label(build)),
+        blocks: build_item_blocks(build),
+        active: true,
+    }];
+
+    // manifest_styles lists only styles that actually have a build, so this never fetches a
+    // known-empty one. No manifest (homeserver down) just means "applied style only".
+    let Some(styles) = manifest_styles(slug, mode).await else {
+        return sets;
+    };
+    let mut tasks = Vec::new();
+    for st in styles {
+        let Some(param) = st.get("param").and_then(|v| v.as_str()).map(|s| s.to_string()) else {
+            continue;
+        };
+        if param == active {
+            continue;
+        }
+        let (slug, mode) = (slug.to_string(), mode.to_string());
+        tasks.push(tokio::spawn(async move {
+            fetch_build(&slug, &mode, &param).await.map(|b| (param, b))
+        }));
+    }
+    for t in tasks {
+        let Ok(Some((param, b))) = t.await else { continue };
+        let blocks = build_item_blocks(&b);
+        if blocks.is_empty() {
+            continue;
+        }
+        sets.push(DiskItemSet {
+            style: param,
+            title: format!("{name} \u{b7} {} \u{b7} {}", mode_label(mode), style_label(&b)),
+            blocks,
+            active: false,
+        });
+    }
+    sets
+}
+
+/// Write our builds as item sets into the on-disk `Config` files the in-game shop actually reads,
 /// and (optionally) clear the sets other apps left behind.
 ///
 /// The in-game shop does NOT read the LCU account store - it reads item-set JSON files under the
@@ -317,16 +377,31 @@ fn build_item_blocks(b: &Value) -> Vec<(String, Vec<i64>)> {
 /// `wipe_others` (the `clearOtherItemSets` setting, off by default) controls whether we also DELETE
 /// every other app's set. When off we only remove our own previous copies (never a duplicate of
 /// ours) and leave Blitz/OP.GG/your own sets alone - ours still wins focus via the higher sortrank.
+///
+/// We write EVERY style the champion+mode has, not just the one being applied. The client reads
+/// item sets when the game starts, so a set that isn't on disk by then can never be reached - and
+/// writing them all is what lets you switch build mid-game from the shop's own dropdown. Only the
+/// applied style carries `priority` and the top `sortrank`; the rest sit just under it, so they
+/// are listed without stealing the auto-selected slot.
 #[cfg(windows)]
-fn write_disk_item_set(
+struct DiskItemSet {
+    /// Style param ("recommended", "ap", ...); also the filename suffix.
+    style: String,
+    title: String,
+    blocks: Vec<(String, Vec<i64>)>,
+    /// The style actually being applied: gets `priority` + the top sortrank.
+    active: bool,
+}
+
+#[cfg(windows)]
+fn write_disk_item_sets(
     install: &std::path::Path,
     internal_name: &str,
-    title: &str,
     champ_id: i64,
     map_id: i64,
-    blocks: &[(String, Vec<i64>)],
+    sets: &[DiskItemSet],
     wipe_others: bool,
-) -> std::io::Result<()> {
+) -> std::io::Result<usize> {
     use std::fs;
     let config = install.join("Config");
 
@@ -380,30 +455,55 @@ fn write_disk_item_set(
         clear_ours(&global);
     }
 
-    let blocks_json: Vec<Value> = blocks
-        .iter()
-        .filter(|(_, ids)| !ids.is_empty())
-        .map(|(label, ids)| {
-            let items: Vec<Value> =
-                ids.iter().map(|id| json!({ "id": id.to_string(), "count": 1 })).collect();
-            json!({ "type": label, "items": items })
-        })
-        .collect();
+    // The applied style sits on top; the alternates follow in order, all still above Blitz's
+    // 1_000_000_000 so our group stays together rather than being scattered through the list.
+    const RANK_ACTIVE: i64 = 1_000_000_101;
+    const RANK_ALT_TOP: i64 = 1_000_000_100;
 
-    let set = json!({
-        "title": title,
-        "championKey": internal_name,  // legacy disk-format scoping (what Blitz uses)
-        "associatedChampions": [champ_id],
-        "associatedMaps": [map_id],
-        "map": "any",
-        "mode": "any",
-        "type": "custom",
-        "priority": true,              // the field that makes the shop auto-select ours
-        "sortrank": 1_000_000_001i64,  // just above Blitz's 1_000_000_000 so we win the slot
-        "startedFrom": "blank",
-        "blocks": blocks_json,
-    });
-    fs::write(global.join("LanternGG.json"), serde_json::to_vec_pretty(&set)?)
+    let mut written = 0usize;
+    let mut alt = 0i64;
+    for set in sets {
+        let blocks_json: Vec<Value> = set
+            .blocks
+            .iter()
+            .filter(|(_, ids)| !ids.is_empty())
+            .map(|(label, ids)| {
+                let items: Vec<Value> =
+                    ids.iter().map(|id| json!({ "id": id.to_string(), "count": 1 })).collect();
+                json!({ "type": label, "items": items })
+            })
+            .collect();
+        if blocks_json.is_empty() {
+            continue; // nothing buyable in this style; an empty set is just noise in the shop
+        }
+        let sortrank = if set.active {
+            RANK_ACTIVE
+        } else {
+            let r = RANK_ALT_TOP - alt;
+            alt += 1;
+            r
+        };
+        let json = json!({
+            "title": set.title,
+            "championKey": internal_name,  // legacy disk-format scoping (what Blitz uses)
+            "associatedChampions": [champ_id],
+            "associatedMaps": [map_id],
+            "map": "any",
+            "mode": "any",
+            "type": "custom",
+            "priority": set.active,        // the field that makes the shop auto-select ours
+            "sortrank": sortrank,
+            "startedFrom": "blank",
+            "blocks": blocks_json,
+        });
+        // metasrc style params are [a-z0-9], but the filename is attacker-adjacent data from a
+        // scrape - keep it to characters that can't escape the directory.
+        let stem: String = set.style.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+        let stem = if stem.is_empty() { "style".to_string() } else { stem };
+        fs::write(global.join(format!("LanternGG-{stem}.json")), serde_json::to_vec_pretty(&json)?)?;
+        written += 1;
+    }
+    Ok(written)
 }
 
 
@@ -515,8 +615,6 @@ async fn push_build(conn: &lcu::Lcu, build: &Value, champ_id: i64, name: &str, m
     }
 
     if flags.items {
-        let blocks = build_item_blocks(build);
-        tracing::info!(target: "push", blocks = ?blocks.iter().map(|(t, ids)| format!("{t}({})", ids.len())).collect::<Vec<_>>(), "item blocks");
         // Remove our own set from the LCU account store first (non-destructive: keeps the user's own
         // sets) so the client never re-syncs a stale copy of ours onto disk as a duplicate. Then
         // write to the on-disk Config files the in-game shop reads - the only place `priority` (what
@@ -533,10 +631,25 @@ async fn push_build(conn: &lcu::Lcu, build: &Value, champ_id: i64, name: &str, m
         #[cfg(windows)]
         match (lcu::install_dir(), riotdata::load().await.ok().and_then(|rd| rd.champ_key_to_internal.get(&champ_id).cloned())) {
             (Some(install), Some(internal)) => {
-                match write_disk_item_set(&install, &internal, &title, champ_id, map_id, &blocks, flags.clear_other_item_sets) {
-                    Ok(_) => {
-                        items_ok = true;
-                        tracing::info!(target: "push", %internal, blocks = blocks.len(), champ_id, map_id, wipe_others = flags.clear_other_item_sets, "item set on disk");
+                // Every style, not just the applied one - the client only reads item sets at game
+                // start, so this is the one chance to make mid-game switching possible.
+                let sets = match build_slug(build) {
+                    Some(slug) => style_item_sets(build, &slug, name, mode).await,
+                    None => {
+                        tracing::warn!(target: "push", "build has no champion slug; writing the applied style only");
+                        vec![DiskItemSet {
+                            style: build.get("style").and_then(|v| v.as_str()).unwrap_or("recommended").to_string(),
+                            title: title.clone(),
+                            blocks: build_item_blocks(build),
+                            active: true,
+                        }]
+                    }
+                };
+                tracing::info!(target: "push", styles = ?sets.iter().map(|s| s.style.clone()).collect::<Vec<_>>(), "item sets to write");
+                match write_disk_item_sets(&install, &internal, champ_id, map_id, &sets, flags.clear_other_item_sets) {
+                    Ok(n) => {
+                        items_ok = n > 0;
+                        tracing::info!(target: "push", %internal, sets = n, champ_id, map_id, wipe_others = flags.clear_other_item_sets, "item sets on disk");
                     }
                     Err(e) => tracing::error!(target: "push", error = %e, "item set disk write FAILED"),
                 }
@@ -1507,5 +1620,93 @@ pub fn run() {
             log::flush_blocking(std::time::Duration::from_secs(3));
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod item_set_tests {
+    use super::*;
+
+    fn tmp_install(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("lantern-itemset-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("Config").join("Global").join("Recommended")).unwrap();
+        d
+    }
+
+    fn set(style: &str, label: &str, active: bool, items: Vec<i64>) -> DiskItemSet {
+        DiskItemSet {
+            style: style.into(),
+            title: format!("Pyke \u{b7} ARAM: Mayhem \u{b7} {label}"),
+            blocks: vec![("Core".to_string(), items)],
+            active,
+        }
+    }
+
+    fn read(dir: &std::path::Path, file: &str) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join(file)).unwrap()).unwrap()
+    }
+
+    /// Only the applied style may carry `priority` (that is what auto-selects it in the shop);
+    /// the alternates still have to be written, and ranked under it but above Blitz.
+    #[test]
+    fn writes_every_style_but_prioritizes_only_the_active_one() {
+        let install = tmp_install("rank");
+        let global = install.join("Config").join("Global").join("Recommended");
+        let sets = vec![
+            set("mpen", "MPen", true, vec![6655, 4645]),
+            set("recommended", "Recommended", false, vec![126697]),
+            set("ap", "AP", false, vec![6655]),
+        ];
+        let n = write_disk_item_sets(&install, "Pyke", 555, 12, &sets, false).unwrap();
+        assert_eq!(n, 3);
+
+        let active = read(&global, "LanternGG-mpen.json");
+        assert_eq!(active["priority"], json!(true));
+        let active_rank = active["sortrank"].as_i64().unwrap();
+
+        for (file, label) in [("LanternGG-recommended.json", "Recommended"), ("LanternGG-ap.json", "AP")] {
+            let alt = read(&global, file);
+            assert_eq!(alt["priority"], json!(false), "{label} must not steal the focused slot");
+            let rank = alt["sortrank"].as_i64().unwrap();
+            assert!(rank < active_rank, "{label} outranks the applied style");
+            assert!(rank > 1_000_000_000, "{label} sits below Blitz and breaks up our group");
+        }
+        let _ = std::fs::remove_dir_all(&install);
+    }
+
+    /// An empty style is noise in the shop's dropdown, so it is dropped rather than written.
+    #[test]
+    fn skips_styles_with_nothing_buyable() {
+        let install = tmp_install("empty");
+        let global = install.join("Config").join("Global").join("Recommended");
+        let sets = vec![set("recommended", "Recommended", true, vec![126697]), set("crit", "Crit", false, vec![])];
+        let n = write_disk_item_sets(&install, "Pyke", 555, 12, &sets, false).unwrap();
+        assert_eq!(n, 1);
+        assert!(!global.join("LanternGG-crit.json").exists());
+        let _ = std::fs::remove_dir_all(&install);
+    }
+
+    /// Our previous per-style files must go (they are stale the moment the champion changes), but
+    /// another app's set is left alone unless the user opted into the aggressive cleanup.
+    #[test]
+    fn sweeps_our_old_sets_and_leaves_other_apps_alone() {
+        let install = tmp_install("sweep");
+        let global = install.join("Config").join("Global").join("Recommended");
+        std::fs::write(
+            global.join("LanternGG-onhit.json"),
+            serde_json::to_vec(&json!({ "title": "Ashe \u{b7} ARAM \u{b7} On-Hit" })).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            global.join("Blitz.json"),
+            serde_json::to_vec(&json!({ "title": "Blitz Ashe ARAM" })).unwrap(),
+        )
+        .unwrap();
+
+        write_disk_item_sets(&install, "Pyke", 555, 12, &[set("recommended", "Recommended", true, vec![126697])], false).unwrap();
+        assert!(!global.join("LanternGG-onhit.json").exists(), "stale set of ours survived");
+        assert!(global.join("Blitz.json").exists(), "another app's set was deleted");
+        let _ = std::fs::remove_dir_all(&install);
     }
 }
