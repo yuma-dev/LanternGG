@@ -109,7 +109,8 @@
     gap: 16px;
   }
   .card {
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line-2);
     border-radius: 12px;
     padding: 16px;
@@ -118,6 +119,18 @@
     font-size: 14px;
     font-weight: 700;
     margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .t::before {
+    content: "";
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green-glow);
+    flex: none;
   }
   .mini .t {
     font-size: 13px;
@@ -133,6 +146,13 @@
     border: 1.5px solid #283039;
     background: #080b0f;
     flex-shrink: 0;
+    transition:
+      transform 0.14s var(--ease),
+      border-color 0.14s;
+  }
+  .it:hover {
+    transform: translateY(-2px) scale(1.05);
+    border-color: var(--line-hover);
   }
   .it.gold {
     border-color: var(--gold-2);
@@ -165,7 +185,10 @@
     padding: 6px;
     border: 1.5px solid rgba(202, 161, 90, 0.45);
     border-radius: 13px;
-    background: #13100a;
+    background: linear-gradient(180deg, rgba(230, 180, 80, 0.08), transparent 70%), #13100a;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.04),
+      0 0 22px -10px rgba(230, 180, 80, 0.55);
   }
   .corebox .it {
     border: none;

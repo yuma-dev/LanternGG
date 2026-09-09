@@ -161,7 +161,11 @@
   .content {
     flex: 1;
     overflow-y: auto;
-    background: var(--bg);
+    /* Static ambient light at the top of the page: one gradient, rasterized once. */
+    background:
+      radial-gradient(1000px 420px at 18% -10%, rgba(31, 209, 135, 0.13), transparent 70%),
+      radial-gradient(800px 360px at 95% 0%, rgba(91, 157, 255, 0.08), transparent 70%),
+      var(--bg);
   }
   .inner {
     max-width: 1120px;
@@ -185,6 +189,7 @@
     border-top-color: var(--green);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
+    filter: drop-shadow(0 0 8px var(--green-glow));
   }
   .loading-msg {
     font-size: 13px;
@@ -203,11 +208,12 @@
     word-break: break-word;
   }
   .retry {
-    background: var(--green);
-    color: #06120c;
-    font-weight: 600;
+    background: linear-gradient(180deg, #2adf93, var(--green-2));
+    color: var(--green-ink);
+    font-weight: 700;
     padding: 9px 18px;
     border-radius: 8px;
+    box-shadow: 0 6px 18px -8px var(--green-glow);
   }
   .reloading {
     position: absolute;

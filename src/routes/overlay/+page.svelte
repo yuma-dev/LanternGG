@@ -916,17 +916,24 @@
   .stage {
     position: fixed; inset: 0; color: #eef2f7; user-select: none;
     font-family: system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
+    /* One surface recipe for every floating card. Static: rasterized once, never filtered. */
+    --surf: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0) 40%), rgba(9,12,17,0.94);
+    --surf-line: rgba(255,255,255,0.09);
+    --surf-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 12px 32px rgba(0,0,0,0.5);
+    --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   }
 
   /* Logo */
   .logo { position: absolute; transform: translate(-50%, -50%); width: 46px; height: 46px; padding: 0; background: none; border: none; cursor: pointer; line-height: 0; transition: transform 0.12s; }
   .logo:hover { transform: translate(-50%, -50%) scale(1.08); }
+  .logo:active { transform: translate(-50%, -50%) scale(1.02); }
   .logo img { width: 46px; height: 46px; pointer-events: none; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.7)); }
   .logo .live { position: absolute; right: 1px; bottom: 1px; width: 9px; height: 9px; border-radius: 50%; background: #5b6675; box-shadow: 0 0 0 2px rgba(6,9,13,0.85); }
-  .logo .live.on { background: #2bd47e; box-shadow: 0 0 0 2px rgba(6,9,13,0.85), 0 0 7px rgba(43,212,126,0.8); }
+  .logo .live.on { background: #2bd47e; box-shadow: 0 0 0 2px rgba(6,9,13,0.85), 0 0 8px rgba(43,212,126,0.9); }
 
   /* Options */
-  .options { position: absolute; width: 200px; background: rgba(12,15,20,0.82); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px; box-shadow: 0 12px 34px rgba(0,0,0,0.5); backdrop-filter: blur(14px) saturate(1.2); display: flex; flex-direction: column; gap: 9px; }
+  .options { position: absolute; width: 200px; background: var(--surf); border: 1px solid var(--surf-line); border-radius: 12px; padding: 10px; box-shadow: var(--surf-shadow); display: flex; flex-direction: column; gap: 9px; animation: pop 0.14s var(--ease); transform-origin: top left; }
+  @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
   .o-head { display: flex; align-items: center; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.06); }
   .o-title { font-size: 12.5px; font-weight: 700; }
   .o-conn { margin-left: auto; font-size: 10px; color: #7f8a99; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -936,7 +943,7 @@
   .o-row input[type="checkbox"] { accent-color: #2bd47e; }
   .o-open { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.09); color: #eef2f7; font-weight: 600; font-size: 12px; padding: 7px; border-radius: 8px; cursor: pointer; }
   .o-open:hover { background: rgba(255,255,255,0.12); }
-  .o-open.hi { background: rgba(43,212,126,0.16); border-color: rgba(43,212,126,0.4); color: #9af0c4; }
+  .o-open.hi { background: rgba(43,212,126,0.16); border-color: rgba(43,212,126,0.4); color: #9af0c4; box-shadow: 0 0 14px -6px rgba(43,212,126,0.6); }
 
   /* ===== In-game overlay (CV augment helper) ===== */
   .game { position: absolute; inset: 0; }
@@ -944,13 +951,13 @@
      Top-left so it never sits over meaningful HUD; pointer-events:none so it never eats clicks. */
   .occluder { position: fixed; top: 0; left: 0; width: 2px; height: 2px; background: rgba(128,128,128,0.02); pointer-events: none; }
   /* overflow stays visible so the "best" tab can sit above the card's top edge */
-  .aug-chip { position: absolute; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1.5px solid var(--rar); background: rgba(8,11,16,0.88); box-shadow: 0 8px 24px rgba(0,0,0,0.5); backdrop-filter: blur(8px); }
+  .aug-chip { position: absolute; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1.5px solid var(--rar); background: linear-gradient(180deg, color-mix(in srgb, var(--rar) 9%, transparent), transparent 55%), rgba(8,11,16,0.94); box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 8px 24px rgba(0,0,0,0.55), 0 0 18px -8px var(--rar); }
   /* square the top-left corner so the gold tab connects flush; gold border merges with the tab */
-  .aug-chip.best { border-color: #ffd86b; box-shadow: 0 0 0 1px #ffd86b, 0 10px 26px rgba(0,0,0,0.55); border-top-left-radius: 0; }
+  .aug-chip.best { border-color: #ffd86b; box-shadow: 0 0 0 1px #ffd86b, 0 10px 26px rgba(0,0,0,0.55), 0 0 22px -6px rgba(255,216,107,0.7); border-top-left-radius: 0; }
   /* "Best for X" pulled OUT of the card into a tab attached above the top-left corner */
-  .chip-best { position: absolute; bottom: 100%; left: -1.5px; display: flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 8px 8px 0 0; background: #ffd86b; color: #1a1205; font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
+  .chip-best { position: absolute; bottom: 100%; left: -1.5px; display: flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 8px 8px 0 0; background: linear-gradient(180deg, #ffe38f, #f5c94e); color: #1a1205; font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
   .chip-head { display: flex; align-items: center; gap: 8px; }
-  .chip-icon { width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--rar); flex: none; }
+  .chip-icon { width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--rar); flex: none; background: #0a0d12; box-shadow: 0 0 10px -4px var(--rar); }
   .chip-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
   .chip-name b { font-size: 13px; font-weight: 700; }
   .chip-meta { display: flex; gap: 6px; font-size: 10px; }
@@ -962,11 +969,12 @@
   .aug-chip.generic .chip-meta .tier { opacity: 0.65; }
 
   /* Draggable build modules */
-  .g-mod { position: absolute; width: fit-content; max-width: 270px; background: rgba(8,11,16,0.92); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.5); backdrop-filter: blur(14px) saturate(1.15); overflow: hidden; }
-  .g-mod.dragging { border-color: rgba(43,212,126,0.6); box-shadow: 0 16px 40px rgba(0,0,0,0.6); }
-  .gm-head { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-bottom: 1px solid rgba(255,255,255,0.06); cursor: grab; touch-action: none; }
+  .g-mod { position: absolute; width: fit-content; max-width: 270px; background: var(--surf); border: 1px solid var(--surf-line); border-radius: 12px; box-shadow: var(--surf-shadow); overflow: hidden; animation: pop 0.14s var(--ease); }
+  .g-mod.dragging { border-color: rgba(43,212,126,0.6); box-shadow: var(--surf-shadow), 0 0 0 1px rgba(43,212,126,0.25), 0 0 24px -8px rgba(43,212,126,0.6); }
+  .gm-head { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-bottom: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.025); cursor: grab; touch-action: none; }
   .gm-head:active { cursor: grabbing; }
-  .gm-grip { color: #5b6675; font-size: 12px; }
+  .gm-head:hover .gm-grip { color: #2bd47e; }
+  .gm-grip { color: #5b6675; font-size: 12px; transition: color 0.12s; }
   .gm-title { font-size: 12px; font-weight: 700; }
   .gm-tier { font-style: normal; font-weight: 800; font-size: 11px; }
   .gm-title { margin-right: auto; }
@@ -977,7 +985,7 @@
   .gm-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
   .gm-sub { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #8c96a6; }
   .gm-champ { display: flex; align-items: center; gap: 9px; }
-  .gm-por { width: 36px; height: 36px; border-radius: 8px; border: 1px solid rgba(43,212,126,0.4); }
+  .gm-por { width: 36px; height: 36px; border-radius: 8px; border: 1px solid rgba(43,212,126,0.4); box-shadow: 0 0 12px -4px rgba(43,212,126,0.6); }
   .gm-cstat { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #aeb7c4; }
   .gm-cstat b { color: #2bd47e; }
   .gm-cstat .dim { color: #7f8a99; font-size: 10px; }
@@ -989,11 +997,12 @@
   /* Augments module: rarity tabs + named list */
   .aug-tabs { display: flex; gap: 5px; }
   .aug-tab { flex: 1; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #aeb7c4; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 7px; padding: 4px 5px; cursor: pointer; }
-  .aug-tab.on { color: var(--rar); border-color: var(--rar); background: rgba(255,255,255,0.07); }
+  .aug-tab.on { color: var(--rar); border-color: var(--rar); background: color-mix(in srgb, var(--rar) 12%, transparent); box-shadow: 0 0 12px -6px var(--rar); }
   .aug-tn { opacity: 0.6; font-weight: 600; }
   .aug-list { display: flex; flex-direction: column; gap: 2px; min-width: 214px; }
   .aug-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 6px; }
   .aug-row:hover { background: rgba(255,255,255,0.06); }
+  .aug-row:first-child .aug-rtier { text-shadow: 0 0 8px currentColor; }
   .aug-row img { width: 26px; height: 26px; border-radius: 6px; border: 1.5px solid; background: #0a0d12; flex: none; }
   .aug-rname { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .aug-rtier { font-style: normal; font-weight: 800; font-size: 11px; flex: none; }
@@ -1007,13 +1016,13 @@
   .galt-wr { font-size: 10px; font-weight: 700; color: #2bd47e; font-variant-numeric: tabular-nums; }
 
   /* Module toggle chips (bottom-center, only while Tab is held) */
-  .g-toggles { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 999px; background: rgba(8,11,16,0.86); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.15); }
-  .g-chip { font-size: 11px; font-weight: 600; color: #aeb7c4; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: background 0.1s; }
-  .g-chip:hover { background: rgba(255,255,255,0.12); }
-  .g-chip.on { color: #06120c; background: #2bd47e; border-color: #2bd47e; }
+  .g-toggles { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 999px; background: var(--surf); border: 1px solid var(--surf-line); box-shadow: var(--surf-shadow); animation: pop 0.14s var(--ease); }
+  .g-chip { font-size: 11px; font-weight: 600; color: #aeb7c4; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: background 0.1s, color 0.1s, border-color 0.1s; }
+  .g-chip:hover { background: rgba(255,255,255,0.12); color: #eef2f7; }
+  .g-chip.on { color: #06120c; background: linear-gradient(180deg, #3ae497, #22c47a); border-color: #2bd47e; box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 0 14px -5px rgba(43,212,126,0.8); }
   .g-toggle-tip { font-size: 11px; color: #8c96a6; padding: 2px 6px; }
   /* Style switcher sits just above the module toggles */
-  .g-styles { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 999px; background: rgba(8,11,16,0.86); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.15); max-width: 80vw; overflow-x: auto; }
+  .g-styles { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 999px; background: var(--surf); border: 1px solid var(--surf-line); box-shadow: var(--surf-shadow); max-width: 80vw; overflow-x: auto; animation: pop 0.14s var(--ease); }
   .g-styles-lbl { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #6f7a89; padding-right: 2px; flex: none; }
 
   /* Debug-only HUD (bottom-right, out of the toggle bar's way) */
@@ -1025,10 +1034,10 @@
 
   /* Rail + cards (content-sized, left-anchored just inside the client edge, growing outward) */
   .rail { position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-  .card { width: fit-content; max-width: 332px; background: rgba(10,13,18,0.82); border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; padding: 11px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); backdrop-filter: blur(14px) saturate(1.2); }
+  .card { width: fit-content; max-width: 332px; background: var(--surf); border: 1px solid var(--surf-line); border-radius: 12px; padding: 11px; box-shadow: var(--surf-shadow); animation: pop 0.16s var(--ease); }
 
   .m-head { display: flex; align-items: center; gap: 9px; }
-  .portrait { width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(43,212,126,0.4); }
+  .portrait { width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(43,212,126,0.4); box-shadow: 0 0 12px -4px rgba(43,212,126,0.6); }
   .name-wrap { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
   .name { font-size: 14px; font-weight: 700; }
   .sub { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #aeb7c4; }
@@ -1038,7 +1047,8 @@
   .expand:hover { background: rgba(255,255,255,0.12); }
 
   .items { display: flex; gap: 5px; margin-top: 10px; }
-  .items img { width: 36px; height: 36px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.08); background: #0a0d12; }
+  .items img { width: 36px; height: 36px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.08); background: #0a0d12; transition: transform 0.14s var(--ease); }
+  .items img:hover { transform: translateY(-2px) scale(1.06); }
 
   .strip { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
   .rune { width: 28px; height: 28px; border-radius: 50%; background: #11151c; padding: 2px; }
@@ -1051,7 +1061,7 @@
   .styles { margin-top: 11px; display: flex; flex-direction: column; gap: 7px; }
   .rec-style { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 11px; border-radius: 9px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); cursor: pointer; }
   .rec-style:hover { background: rgba(255,255,255,0.09); }
-  .rec-style.on { background: rgba(43,212,126,0.15); border-color: rgba(43,212,126,0.45); }
+  .rec-style.on { background: rgba(43,212,126,0.15); border-color: rgba(43,212,126,0.45); box-shadow: inset 0 0 0 1px rgba(43,212,126,0.1), 0 0 16px -8px rgba(43,212,126,0.6); }
   .rs-label { font-size: 12.5px; font-weight: 700; color: #eef2f7; }
   .rs-stat { display: flex; align-items: center; gap: 7px; font-size: 11px; }
   .rs-stat b { color: #2bd47e; font-weight: 700; }
@@ -1059,12 +1069,17 @@
   .chips { display: flex; flex-wrap: wrap; gap: 5px; }
   .chip { font-size: 11px; font-weight: 600; color: #aeb7c4; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 7px; padding: 4px 9px; cursor: pointer; }
   .chip:hover { background: rgba(255,255,255,0.1); }
-  .chip.on { color: #06120c; background: #2bd47e; border-color: #2bd47e; }
+  .chip.on { color: #06120c; background: linear-gradient(180deg, #3ae497, #22c47a); border-color: #2bd47e; }
 
-  .apply { width: 100%; margin-top: 11px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); color: #eef2f7; font-weight: 700; font-size: 12.5px; padding: 9px; border-radius: 9px; cursor: pointer; transition: box-shadow 0.2s, transform 0.12s; }
+  .apply { position: relative; width: 100%; margin-top: 11px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); color: #eef2f7; font-weight: 700; font-size: 12.5px; padding: 9px; border-radius: 9px; cursor: pointer; transition: background 0.12s; }
+  .apply:hover:not(:disabled) { background: rgba(255,255,255,0.1); }
   .apply:disabled { opacity: 0.6; cursor: default; }
-  .apply.glow { background: #2bd47e; color: #06120c; border-color: #2bd47e; animation: beg 1.3s ease-in-out infinite; }
-  @keyframes beg { 0%,100% { box-shadow: 0 0 0 0 rgba(43,212,126,0); transform: scale(1); } 50% { box-shadow: 0 0 16px 2px rgba(43,212,126,0.5); transform: scale(1.02); } }
+  .apply.glow { background: linear-gradient(180deg, #3ae497, #22c47a); color: #06120c; border-color: #2bd47e; box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 6px 16px -8px rgba(43,212,126,0.7); }
+  .apply.glow:hover { filter: brightness(1.06); }
+  /* Expanding ring on a pseudo-element: transform + opacity only, so it stays on the
+     compositor and the card underneath is never repainted per frame. */
+  .apply.glow::after { content: ""; position: absolute; inset: -2px; border-radius: 11px; border: 2px solid #2bd47e; pointer-events: none; animation: ring 1.4s var(--ease) infinite; }
+  @keyframes ring { 0% { opacity: 0.7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.12, 1.35); } }
 
   .c-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #8c96a6; }
   .c-title.bad { color: #ff8a8a; }
@@ -1075,7 +1090,8 @@
   .faces img { width: 26px; height: 26px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.1); }
   .augs { display: flex; gap: 6px; flex-wrap: wrap; }
   .aug { position: relative; }
-  .aug img { width: 36px; height: 36px; border-radius: 8px; border: 1.5px solid var(--rar); background: #0a0d12; }
+  .aug img { width: 36px; height: 36px; border-radius: 8px; border: 1.5px solid var(--rar); background: #0a0d12; box-shadow: 0 0 10px -5px var(--rar); transition: transform 0.14s var(--ease); }
+  .aug:hover img { transform: translateY(-2px) scale(1.06); }
   .aug .t { position: absolute; right: -3px; bottom: -4px; font-style: normal; font-size: 10px; font-weight: 800; background: #0a0d12; border-radius: 4px; padding: 0 3px; }
 
   /* Augments grouped by rarity */
@@ -1085,15 +1101,16 @@
   /* Duo partners (Arena) */
   .duos { display: flex; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
   .duo { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-  .duo img { width: 34px; height: 34px; border-radius: 7px; border: 1px solid rgba(43,212,126,0.35); }
+  .duo img { width: 34px; height: 34px; border-radius: 7px; border: 1px solid rgba(43,212,126,0.35); transition: transform 0.14s var(--ease); }
+  .duo:hover img { transform: translateY(-2px) scale(1.06); }
   .duo .wr { font-size: 10px; font-weight: 700; color: #2bd47e; }
 
   /* Arena reference note under Apply */
   .note { margin-top: 7px; font-size: 10px; line-height: 1.35; color: #8c96a6; }
 
   /* Summoned panel */
-  .panel { position: absolute; background: rgba(7,9,11,0.94); border: 1px solid rgba(255,255,255,0.09); border-radius: 14px; box-shadow: 0 18px 48px rgba(0,0,0,0.6); backdrop-filter: blur(16px); display: flex; flex-direction: column; overflow: hidden; }
-  .p-bar { display: flex; align-items: center; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .panel { position: absolute; background: rgba(7,9,11,0.96); border: 1px solid var(--surf-line); border-radius: 14px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 18px 48px rgba(0,0,0,0.6); display: flex; flex-direction: column; overflow: hidden; animation: pop 0.16s var(--ease); }
+  .p-bar { display: flex; align-items: center; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.025); }
   .p-title { font-size: 12.5px; font-weight: 700; }
   .p-x { margin-left: auto; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); color: #c5cdd9; width: 24px; height: 24px; border-radius: 6px; cursor: pointer; font-size: 11px; }
   .p-x:hover { background: rgba(255,255,255,0.14); }

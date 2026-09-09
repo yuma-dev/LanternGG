@@ -241,7 +241,8 @@
 
 <style>
   .agp {
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line-2);
     border-radius: 12px;
     padding: 16px 18px;

@@ -41,7 +41,8 @@
 
 <style>
   .card {
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line);
     border-radius: 10px;
     padding: 14px;

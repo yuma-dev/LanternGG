@@ -46,7 +46,8 @@
   .strip {
     display: flex;
     align-items: stretch;
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line-2);
     border-radius: 12px;
   }
@@ -70,8 +71,9 @@
     text-transform: uppercase;
   }
   .val {
-    font-size: 22px;
+    font-size: 24px;
     font-weight: 800;
+    letter-spacing: -0.02em;
   }
   .tierbadge {
     align-self: flex-start;
@@ -84,5 +86,8 @@
     border-radius: 7px;
     font-weight: 800;
     font-size: 16px;
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent),
+      0 0 16px -4px color-mix(in srgb, currentColor 55%, transparent);
   }
 </style>

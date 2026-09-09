@@ -51,7 +51,8 @@
   }
   .dd.open .trigger,
   .trigger:hover {
-    border-color: #2a3a4a;
+    border-color: var(--line-hover);
+    color: var(--text);
   }
   .caret {
     color: var(--faint);
@@ -73,10 +74,12 @@
     border: 1px solid var(--line-3);
     border-radius: 10px;
     padding: 5px;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+    box-shadow: var(--pop-shadow);
     display: flex;
     flex-direction: column;
     gap: 2px;
+    animation: pop 0.12s var(--ease);
+    transform-origin: top left;
   }
   .opt {
     text-align: left;

@@ -58,7 +58,14 @@
   ]);
 </script>
 
-<div class="header">
+<div class="header" style:--tier-c={tierColor(build.tier)}>
+  {#if build.champion.icon}
+    <!-- Ambient: the portrait blown up + blurred behind the header. One static filtered layer
+         (rasterized once), fades out to the right so the page stays readable. -->
+    <div class="ambient" aria-hidden="true">
+      <img src={build.champion.icon} alt="" />
+    </div>
+  {/if}
   <div class="portrait">
     {#if build.champion.icon}
       <img src={build.champion.icon} alt={build.champion.name} />
@@ -110,15 +117,43 @@
     display: flex;
     align-items: center;
     gap: 16px;
-  }
-  .portrait {
     position: relative;
+    animation: fadein 0.22s var(--ease);
+  }
+  .ambient {
+    position: absolute;
+    left: -140px;
+    top: -110px;
+    width: 560px;
+    height: 300px;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+    /* Elliptical fade on every side: no visible edge no matter what clips it. */
+    -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.5) 45%, transparent 72%);
+    mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.5) 45%, transparent 72%);
+  }
+  .ambient img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: blur(50px) saturate(1.8);
+    opacity: 0.4;
+  }
+  .portrait,
+  .meta {
+    position: relative;
+    z-index: 1;
   }
   .portrait img {
     width: 62px;
     height: 62px;
     border-radius: 11px;
     border: 1px solid #2a3340;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--tier-c) 30%, transparent),
+      0 0 22px -4px color-mix(in srgb, var(--tier-c) 45%, transparent),
+      0 10px 24px -12px rgba(0, 0, 0, 0.9);
   }
   .tier {
     position: absolute;
@@ -131,6 +166,7 @@
     font-weight: 700;
     padding: 1px 7px;
     border-radius: 5px;
+    box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.9);
   }
   .title {
     display: flex;
@@ -138,9 +174,10 @@
     gap: 9px;
   }
   .name {
-    font-size: 26px;
+    font-size: 27px;
     font-weight: 800;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6);
   }
   .sub {
     font-size: 14px;
@@ -207,6 +244,13 @@
     border-radius: 8px;
     border: 1px solid #283039;
     background: #06090d;
+    transition:
+      transform 0.14s var(--ease),
+      border-color 0.14s;
+  }
+  .ab:hover img {
+    transform: translateY(-2px) scale(1.06);
+    border-color: var(--line-hover);
   }
   .ab .ph {
     display: flex;

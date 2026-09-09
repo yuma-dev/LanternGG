@@ -107,7 +107,8 @@
     display: flex;
     align-items: center;
     gap: 22px;
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line);
     border-radius: 10px;
     padding: 16px 18px;

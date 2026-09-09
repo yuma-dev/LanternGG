@@ -325,8 +325,9 @@
     background: #0d1219;
     border: 1px solid var(--line-3);
     border-radius: 14px;
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+    box-shadow: var(--pop-shadow);
     overflow: hidden;
+    animation: pop 0.16s var(--ease);
   }
   header {
     display: flex;
@@ -508,6 +509,7 @@
   .sw.on {
     background: rgba(63, 185, 130, 0.28);
     border-color: var(--green);
+    box-shadow: 0 0 12px -4px var(--green-glow);
   }
   .sw.on .knob {
     left: 18px;

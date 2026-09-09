@@ -144,9 +144,11 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    animation: fadein 0.2s var(--ease);
   }
   .card {
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line-2);
     border-radius: 12px;
     padding: 16px;
@@ -176,6 +178,22 @@
   .title {
     font-size: 15px;
     font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .title::before {
+    content: "";
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green-glow);
+    flex: none;
+  }
+  .title.prism::before {
+    background: var(--prismatic);
+    box-shadow: 0 0 8px rgba(185, 140, 255, 0.5);
   }
   .prism {
     color: var(--prismatic);
@@ -194,10 +212,14 @@
     display: flex;
     align-items: center;
     gap: 11px;
-    background: var(--card-2);
+    background: linear-gradient(180deg, rgba(185, 140, 255, 0.05), transparent 60%), var(--card-2);
     border: 1px solid #221b33;
     border-radius: 10px;
     padding: 8px 10px;
+    transition: border-color 0.12s;
+  }
+  .prow:hover {
+    border-color: #3a2f55;
   }
   .prow img {
     width: 34px;
@@ -245,8 +267,9 @@
     padding: 7px 9px;
   }
   .ritem.top {
-    background: #13100a;
+    background: linear-gradient(180deg, rgba(230, 180, 80, 0.08), transparent 70%), #13100a;
     border-color: #5a4a25;
+    box-shadow: 0 0 14px -8px rgba(230, 180, 80, 0.5);
   }
   .ri {
     font-size: 11px;
@@ -282,6 +305,13 @@
     border-radius: 9px;
     border: 1.5px solid #283039;
     background: #080b0f;
+    transition:
+      transform 0.14s var(--ease),
+      border-color 0.14s;
+  }
+  .it:hover {
+    transform: translateY(-2px) scale(1.05);
+    border-color: var(--line-hover);
   }
   .it.gold {
     border-color: var(--gold-2);

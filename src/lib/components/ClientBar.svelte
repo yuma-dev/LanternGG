@@ -58,7 +58,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line-2);
     border-radius: 12px;
     padding: 10px 12px 10px 14px;
@@ -88,6 +89,7 @@
     height: 30px;
     border-radius: 7px;
     border: 1px solid #2c6b4f;
+    box-shadow: 0 0 10px -3px var(--green-glow);
   }
   .txt {
     display: flex;
@@ -123,46 +125,47 @@
     background: #13201a;
   }
   .apply {
+    position: relative;
     margin-left: auto;
-    background: var(--green);
-    color: #06120c;
-    font-weight: 600;
+    background: linear-gradient(180deg, #2adf93, var(--green-2));
+    color: var(--green-ink);
+    font-weight: 700;
     font-size: 12.5px;
     padding: 8px 14px;
     border-radius: 8px;
     white-space: nowrap;
-    transition:
-      filter 0.12s,
-      box-shadow 0.2s,
-      transform 0.12s;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      0 6px 16px -8px var(--green-glow);
+    transition: filter 0.12s;
   }
   .apply:hover:not(:disabled) {
-    filter: brightness(1.05);
+    filter: brightness(1.06);
   }
   .apply:disabled {
     opacity: 0.5;
     cursor: default;
   }
-  /* Out-of-sync: pulse + glow to beg for attention. */
-  .apply.glow {
-    animation: beg 1.25s ease-in-out infinite;
+  /* Out-of-sync: an expanding ring on a pseudo-element. Transform + opacity only, so the
+     animation lives on the compositor and never repaints the bar. */
+  .apply.glow::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: 10px;
+    border: 2px solid var(--green);
+    pointer-events: none;
+    animation: ring 1.4s var(--ease) infinite;
   }
-  .apply.glow:hover {
+  .apply.glow:hover::after {
     animation: none;
-    box-shadow: 0 0 0 3px rgba(31, 209, 135, 0.35);
-  }
-  @keyframes beg {
-    0%,
-    100% {
-      box-shadow: 0 0 0 0 rgba(31, 209, 135, 0);
-      transform: scale(1);
-    }
-    50% {
-      box-shadow: 0 0 16px 2px rgba(31, 209, 135, 0.55);
-      transform: scale(1.035);
-    }
+    opacity: 0.6;
+    transform: none;
   }
   .bar.nudge {
-    border-color: #1f7a55;
+    border-color: var(--green-line);
+    box-shadow:
+      var(--card-shadow),
+      0 0 24px -12px var(--green-glow);
   }
 </style>

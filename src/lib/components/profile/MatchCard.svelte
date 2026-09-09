@@ -114,14 +114,18 @@
 
 <style>
   .card {
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line);
     border-radius: 10px;
     overflow: hidden;
-    transition: border-color 0.12s;
+    transition:
+      border-color 0.12s,
+      transform 0.16s var(--ease);
   }
   .card:hover {
     border-color: var(--line-3);
+    transform: translateY(-1px);
   }
   .head {
     display: flex;

@@ -75,7 +75,8 @@
 
 <style>
   .card {
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line-2);
     border-radius: 12px;
     padding: 16px;
@@ -89,6 +90,18 @@
   .title {
     font-size: 14px;
     font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .title::before {
+    content: "";
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green-glow);
+    flex: none;
   }
   .tabs {
     display: flex;

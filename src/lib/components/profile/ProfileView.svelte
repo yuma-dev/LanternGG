@@ -135,9 +135,10 @@
     color: var(--text-2);
   }
   .tab.on {
-    color: var(--text);
-    background: var(--card-2);
-    border-color: var(--line-3);
+    color: var(--green);
+    background: var(--green-dim);
+    border-color: var(--green-line);
+    box-shadow: inset 0 0 0 1px rgba(31, 209, 135, 0.1);
   }
   .filters {
     display: flex;
@@ -162,7 +163,7 @@
   .chip.on {
     color: var(--text);
     background: var(--card-2);
-    border-color: var(--line-3);
+    border-color: var(--line-hover);
   }
   .list {
     display: flex;
@@ -180,7 +181,8 @@
     text-align: center;
     color: var(--faint);
     font-size: 13px;
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line);
     border-radius: 10px;
     line-height: 1.5;

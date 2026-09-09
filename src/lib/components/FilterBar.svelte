@@ -67,7 +67,8 @@
     opacity: 0.8;
   }
   .lane.active {
-    background: #13261e;
+    background: var(--green-dim);
+    box-shadow: inset 0 0 0 1px rgba(31, 209, 135, 0.25);
   }
   .lane.active img {
     opacity: 1;

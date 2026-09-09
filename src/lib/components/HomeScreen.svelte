@@ -124,17 +124,19 @@
     padding: 8px 0 4px;
   }
   .logo {
-    width: 56px;
-    height: 56px;
-    border-radius: 13px;
+    width: 60px;
+    height: 60px;
+    /* The mark is a cut-out PNG, not a square: glow via filter so it follows the alpha. */
+    filter: drop-shadow(0 0 14px rgba(31, 209, 135, 0.55)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6));
   }
   .title {
-    font-size: 28px;
+    font-size: 30px;
     font-weight: 800;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
   }
   .dot {
     color: var(--green);
+    text-shadow: 0 0 18px var(--green-glow);
   }
   .tag {
     font-size: 14px;
@@ -150,13 +152,20 @@
     display: flex;
     align-items: center;
     gap: 11px;
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line-2);
     border-radius: 12px;
     padding: 14px 16px;
+    transition:
+      border-color 0.15s,
+      box-shadow 0.15s;
   }
   .search:focus-within {
-    border-color: #1f7a55;
+    border-color: var(--green-line);
+    box-shadow:
+      var(--card-shadow),
+      0 0 0 3px rgba(31, 209, 135, 0.12);
   }
   .search .ic {
     color: var(--green);
@@ -188,23 +197,28 @@
   }
   .mchip {
     padding: 7px 13px;
-    border-radius: 8px;
+    border-radius: 999px;
     background: var(--card);
     border: 1px solid var(--line-2);
     font-size: 12.5px;
     color: var(--text-3);
     transition:
       color 0.1s,
-      border-color 0.1s;
+      border-color 0.1s,
+      background 0.1s;
   }
   .mchip:hover {
     color: var(--text-2);
+    border-color: var(--line-hover);
   }
   .mchip.active {
-    background: #0f1a16;
-    border-color: #1f7a55;
+    background: var(--green-dim);
+    border-color: var(--green-line);
     color: var(--green);
     font-weight: 600;
+    box-shadow:
+      inset 0 0 0 1px rgba(31, 209, 135, 0.12),
+      0 0 14px -6px var(--green-glow);
   }
   .grid {
     display: grid;
@@ -220,12 +234,18 @@
     border-radius: 11px;
     border: 1px solid transparent;
     transition:
-      background 0.1s,
-      border-color 0.1s;
+      background 0.12s,
+      border-color 0.12s,
+      transform 0.16s var(--ease);
   }
   .cell:hover {
     background: #0e1f17;
-    border-color: #1f7a55;
+    border-color: var(--green-line);
+    transform: translateY(-3px);
+    box-shadow: 0 12px 24px -12px rgba(0, 0, 0, 0.9), 0 0 24px -10px var(--green-glow);
+  }
+  .cell:hover .nm {
+    color: var(--text);
   }
   .cell img,
   .cell .ph {
@@ -233,6 +253,16 @@
     height: 52px;
     border-radius: 10px;
     border: 1px solid var(--line-3);
+    filter: saturate(0.92);
+    transition:
+      filter 0.16s,
+      box-shadow 0.16s;
+  }
+  .cell:hover img {
+    filter: saturate(1.1) brightness(1.06);
+    box-shadow:
+      0 0 0 1px rgba(31, 209, 135, 0.4),
+      0 6px 16px -6px rgba(0, 0, 0, 0.8);
   }
   .cell .ph {
     display: flex;
@@ -294,10 +324,18 @@
     gap: 4px;
     width: 100px;
     padding: 10px 12px;
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line);
     border-radius: 10px;
     text-align: left;
+    transition:
+      border-color 0.12s,
+      transform 0.16s var(--ease);
+  }
+  .summary-card:hover {
+    border-color: var(--line-3);
+    transform: translateY(-1px);
   }
   .sc-label {
     font-size: 10px;
@@ -313,7 +351,8 @@
   .rcard {
     width: 150px;
     padding: 10px;
-    background: var(--card);
+    background: var(--card-bg);
+    box-shadow: var(--card-shadow);
     border: 1px solid var(--line);
     border-left: 3px solid var(--accent);
     border-radius: 10px;
@@ -321,11 +360,14 @@
     flex-direction: column;
     gap: 8px;
     text-align: left;
-    transition: border-color 0.12s;
+    transition:
+      border-color 0.12s,
+      transform 0.16s var(--ease);
   }
   .rcard:hover {
     border-color: var(--line-3);
     border-left-color: var(--accent);
+    transform: translateY(-1px);
   }
   .rc-top {
     display: flex;

@@ -71,10 +71,23 @@
     justify-content: space-between;
     height: 52px;
     padding: 0 8px 0 18px;
-    background: var(--titlebar);
+    background: linear-gradient(180deg, #0f131a 0%, var(--titlebar) 100%);
     border-bottom: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
     flex-shrink: 0;
     user-select: none;
+    position: relative;
+    z-index: 2;
+  }
+  .titlebar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 0%, rgba(31, 209, 135, 0.55) 18%, rgba(31, 209, 135, 0.15) 45%, transparent 75%);
+    pointer-events: none;
   }
   .left {
     display: flex;
@@ -94,6 +107,14 @@
     width: 24px;
     height: 24px;
     border-radius: 6px;
+    filter: drop-shadow(0 0 6px rgba(31, 209, 135, 0.35));
+    transition:
+      filter 0.2s var(--ease),
+      transform 0.2s var(--ease);
+  }
+  .logo:hover .mark {
+    filter: drop-shadow(0 0 10px rgba(31, 209, 135, 0.6));
+    transform: rotate(-6deg);
   }
   .word {
     white-space: nowrap;
@@ -134,10 +155,25 @@
     position: absolute;
     left: 6px;
     right: 6px;
-    bottom: 0;
+    bottom: -1px;
     height: 2px;
     background: var(--green);
     border-radius: 2px;
+    box-shadow:
+      0 0 10px var(--green-glow),
+      0 0 2px var(--green);
+  }
+  .tab::before {
+    content: "";
+    position: absolute;
+    inset: 12px 2px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.04);
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .tab:hover::before {
+    opacity: 1;
   }
   .right {
     display: flex;
@@ -154,13 +190,17 @@
     font-size: 12.5px;
     color: var(--text-2);
     background: var(--card-2);
-    transition: border-color 0.12s;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    transition:
+      border-color 0.12s,
+      color 0.12s;
     max-width: 200px;
     overflow: hidden;
     white-space: nowrap;
   }
   .search:hover {
-    border-color: #2a3a4a;
+    border-color: var(--line-hover);
+    color: var(--text);
   }
   .search .ic {
     color: var(--green);

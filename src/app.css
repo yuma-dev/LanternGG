@@ -3,14 +3,26 @@
   --bg: #07090b;
   --window: #0a0d11;
   --titlebar: #0c0f14;
-  --card: #0e1218;
-  --card-2: #0b0e13;
-  --inset: #0c1014;
+  --card: #11161d;
+  --card-2: #0c1015;
+  --inset: #0b0f14;
+
+  /* Card surface: a faint top light on the flat color + a 1px inner highlight and a soft
+     drop. Static (rasterized once), so it costs nothing while scrolling. */
+  --card-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 45%),
+    var(--card);
+  --card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 40px -18px rgba(0, 0, 0, 0.95);
+  --pop-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 30px 80px rgba(0, 0, 0, 0.62);
 
   /* lines */
-  --line: #161b22;
-  --line-2: #1a212a;
-  --line-3: #1d2730;
+  --line: #1a212b;
+  --line-2: #222b37;
+  --line-3: #2b3644;
+  --line-hover: #35465a;
 
   /* text */
   --text: #eef1f5;
@@ -22,6 +34,11 @@
 
   /* accents */
   --green: #1fd187;
+  --green-2: #16b573;
+  --green-ink: #06120c;
+  --green-dim: #0f1a16;
+  --green-line: #1f7a55;
+  --green-glow: rgba(31, 209, 135, 0.35);
   --red: #f0616b;
   --blue: #5b9dff;
   --tier-blue: #7fb0ff;
@@ -49,6 +66,9 @@
   --st-wolf: #94a3b8;
   --st-gromp: #a3d977;
 
+  /* motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
   --mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
@@ -68,8 +88,14 @@ body {
   overflow: hidden;
 }
 
+::selection {
+  background: rgba(31, 209, 135, 0.28);
+}
+
 img {
   display: block;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 button {
@@ -78,6 +104,10 @@ button {
   border: none;
   background: none;
   color: inherit;
+}
+/* Press feedback everywhere: transform only, so it never repaints anything but the button. */
+button:active:not(:disabled) {
+  transform: translateY(0.5px);
 }
 
 input {
@@ -88,16 +118,26 @@ input::placeholder {
   color: #5b636f;
 }
 
+/* Keyboard focus only (mouse clicks don't ring). */
+:focus-visible {
+  outline: 2px solid var(--green-glow);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #222932;
+  background: rgba(255, 255, 255, 0.09);
   border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #2c3540;
+  background: rgba(255, 255, 255, 0.16);
+  background-clip: padding-box;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -130,6 +170,32 @@ input::placeholder {
   }
 }
 
+/* Modal / popover entrance. Transform + opacity only. */
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Attention ring for "apply" buttons that are out of sync. Runs on a ::after pseudo-element
+   and animates only transform + opacity, so it stays on the compositor: no per-frame repaint
+   of the button (the old box-shadow pulse repainted every frame). */
+@keyframes ring {
+  0% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
 /* Skeleton shimmer for progressively-filled (list/eog) matches. */
 @keyframes shimmer {
   0% {
@@ -151,4 +217,14 @@ input::placeholder {
 }
 .mono {
   font-family: var(--mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001s !important;
+  }
 }

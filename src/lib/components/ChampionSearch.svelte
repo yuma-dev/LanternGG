@@ -83,8 +83,9 @@
     background: #0d1219;
     border: 1px solid var(--line-3);
     border-radius: 14px;
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+    box-shadow: var(--pop-shadow);
     overflow: hidden;
+    animation: pop 0.16s var(--ease);
   }
   .search {
     display: flex;
@@ -125,11 +126,13 @@
     border: 1px solid transparent;
     transition:
       background 0.1s,
-      border-color 0.1s;
+      border-color 0.1s,
+      transform 0.14s var(--ease);
   }
   .cell:hover {
     background: #0e1f17;
-    border-color: #1f7a55;
+    border-color: var(--green-line);
+    transform: translateY(-2px);
   }
   .cell.sel {
     background: #0e1f17;

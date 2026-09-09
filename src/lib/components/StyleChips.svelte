@@ -35,15 +35,23 @@
     display: flex;
     align-items: center;
     gap: 11px;
-    background: #0f1a16;
+    background: var(--green-dim);
     border: 1px solid var(--line-2);
     border-radius: 10px;
     padding: 9px 14px;
     flex-shrink: 0;
-    transition: border-color 0.12s;
+    transition:
+      border-color 0.12s,
+      box-shadow 0.12s;
+  }
+  .rec:hover {
+    border-color: var(--line-hover);
   }
   .rec.active {
-    border-color: #1f7a55;
+    border-color: var(--green-line);
+    box-shadow:
+      inset 0 0 0 1px rgba(31, 209, 135, 0.1),
+      0 0 18px -8px var(--green-glow);
   }
   .rec img {
     width: 30px;
@@ -79,11 +87,12 @@
   }
   .chip:hover {
     color: var(--text-2);
-    border-color: #2a3a4a;
+    border-color: var(--line-hover);
   }
   .chip.active {
-    border-color: #1f7a55;
+    border-color: var(--green-line);
     color: var(--green);
-    background: #0f1a16;
+    background: var(--green-dim);
+    box-shadow: inset 0 0 0 1px rgba(31, 209, 135, 0.1);
   }
 </style>
