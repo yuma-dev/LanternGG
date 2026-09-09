@@ -49,9 +49,7 @@
   }
   .rec.active {
     border-color: var(--green-line);
-    box-shadow:
-      inset 0 0 0 1px rgba(31, 209, 135, 0.1),
-      0 0 18px -8px var(--green-glow);
+    box-shadow: inset 0 0 0 1px rgba(31, 209, 135, 0.1), 0 0 18px -8px var(--green-glow);
   }
   .rec img {
     width: 30px;

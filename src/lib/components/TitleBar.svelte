@@ -71,9 +71,9 @@
     justify-content: space-between;
     height: 52px;
     padding: 0 8px 0 18px;
-    background: linear-gradient(180deg, #0f131a 0%, var(--titlebar) 100%);
+    background: var(--titlebar);
     border-bottom: 1px solid var(--line);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    
     flex-shrink: 0;
     user-select: none;
     position: relative;
@@ -159,9 +159,7 @@
     height: 2px;
     background: var(--green);
     border-radius: 2px;
-    box-shadow:
-      0 0 10px var(--green-glow),
-      0 0 2px var(--green);
+    box-shadow: 0 0 10px var(--green-glow), 0 0 2px var(--green);
   }
   .tab::before {
     content: "";
@@ -190,7 +188,7 @@
     font-size: 12.5px;
     color: var(--text-2);
     background: var(--card-2);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    
     transition:
       border-color 0.12s,
       color 0.12s;

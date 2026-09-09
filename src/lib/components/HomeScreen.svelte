@@ -127,7 +127,7 @@
     width: 60px;
     height: 60px;
     /* The mark is a cut-out PNG, not a square: glow via filter so it follows the alpha. */
-    filter: drop-shadow(0 0 14px rgba(31, 209, 135, 0.55)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6));
+    filter: drop-shadow(0 0 14px rgba(31, 209, 135, 0.55));
   }
   .title {
     font-size: 30px;
@@ -163,9 +163,7 @@
   }
   .search:focus-within {
     border-color: var(--green-line);
-    box-shadow:
-      var(--card-shadow),
-      0 0 0 3px rgba(31, 209, 135, 0.12);
+    box-shadow: var(--card-shadow), 0 0 0 3px rgba(31, 209, 135, 0.12);
   }
   .search .ic {
     color: var(--green);
@@ -216,9 +214,7 @@
     border-color: var(--green-line);
     color: var(--green);
     font-weight: 600;
-    box-shadow:
-      inset 0 0 0 1px rgba(31, 209, 135, 0.12),
-      0 0 14px -6px var(--green-glow);
+    box-shadow: inset 0 0 0 1px rgba(31, 209, 135, 0.12), 0 0 14px -6px var(--green-glow);
   }
   .grid {
     display: grid;
@@ -254,15 +250,10 @@
     border-radius: 10px;
     border: 1px solid var(--line-3);
     filter: saturate(0.92);
-    transition:
-      filter 0.16s,
-      box-shadow 0.16s;
   }
   .cell:hover img {
     filter: saturate(1.1) brightness(1.06);
-    box-shadow:
-      0 0 0 1px rgba(31, 209, 135, 0.4),
-      0 6px 16px -6px rgba(0, 0, 0, 0.8);
+    box-shadow: 0 0 0 1px rgba(31, 209, 135, 0.4), 0 6px 16px -6px rgba(0, 0, 0, 0.8);
   }
   .cell .ph {
     display: flex;

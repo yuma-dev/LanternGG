@@ -138,7 +138,7 @@
     height: 100%;
     object-fit: cover;
     filter: blur(50px) saturate(1.8);
-    opacity: 0.4;
+    opacity: 0.34;
   }
   .portrait,
   .meta {
@@ -150,10 +150,7 @@
     height: 62px;
     border-radius: 11px;
     border: 1px solid #2a3340;
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--tier-c) 30%, transparent),
-      0 0 22px -4px color-mix(in srgb, var(--tier-c) 45%, transparent),
-      0 10px 24px -12px rgba(0, 0, 0, 0.9);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--tier-c) 30%, transparent), 0 0 22px -4px color-mix(in srgb, var(--tier-c) 45%, transparent), 0 10px 24px -12px rgba(0, 0, 0, 0.9);
   }
   .tier {
     position: absolute;
@@ -177,7 +174,6 @@
     font-size: 27px;
     font-weight: 800;
     letter-spacing: -0.025em;
-    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6);
   }
   .sub {
     font-size: 14px;

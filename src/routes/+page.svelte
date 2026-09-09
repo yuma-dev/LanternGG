@@ -208,7 +208,7 @@
     word-break: break-word;
   }
   .retry {
-    background: linear-gradient(180deg, #2adf93, var(--green-2));
+    background: var(--green);
     color: var(--green-ink);
     font-weight: 700;
     padding: 9px 18px;

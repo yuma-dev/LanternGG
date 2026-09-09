@@ -185,10 +185,8 @@
     padding: 6px;
     border: 1.5px solid rgba(202, 161, 90, 0.45);
     border-radius: 13px;
-    background: linear-gradient(180deg, rgba(230, 180, 80, 0.08), transparent 70%), #13100a;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.04),
-      0 0 22px -10px rgba(230, 180, 80, 0.55);
+    background: #13100a;
+    box-shadow: 0 0 22px -10px rgba(230, 180, 80, 0.55);
   }
   .corebox .it {
     border: none;

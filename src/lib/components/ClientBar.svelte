@@ -127,16 +127,14 @@
   .apply {
     position: relative;
     margin-left: auto;
-    background: linear-gradient(180deg, #2adf93, var(--green-2));
+    background: var(--green);
     color: var(--green-ink);
     font-weight: 700;
     font-size: 12.5px;
     padding: 8px 14px;
     border-radius: 8px;
     white-space: nowrap;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.2),
-      0 6px 16px -8px var(--green-glow);
+    box-shadow: 0 6px 16px -8px var(--green-glow);
     transition: filter 0.12s;
   }
   .apply:hover:not(:disabled) {
@@ -164,8 +162,6 @@
   }
   .bar.nudge {
     border-color: var(--green-line);
-    box-shadow:
-      var(--card-shadow),
-      0 0 24px -12px var(--green-glow);
+    box-shadow: var(--card-shadow), 0 0 24px -12px var(--green-glow);
   }
 </style>

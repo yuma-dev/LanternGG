@@ -49,12 +49,10 @@
     min-width: 280px;
     max-width: 360px;
     padding: 12px 14px;
-    background: linear-gradient(180deg, rgba(31, 209, 135, 0.06), transparent 60%), #0f1620;
+    background: #0f1620;
     border: 1px solid var(--green);
     border-radius: 12px;
-    box-shadow:
-      0 18px 50px rgba(0, 0, 0, 0.5),
-      0 0 30px -12px var(--green-glow);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), 0 0 30px -12px var(--green-glow);
     animation: rise 0.16s ease;
   }
   @keyframes rise {
@@ -95,7 +93,7 @@
   }
   .cta {
     flex: none;
-    background: linear-gradient(180deg, #2adf93, var(--green-2));
+    background: var(--green);
     color: var(--green-ink);
     font-weight: 700;
     font-size: 12.5px;

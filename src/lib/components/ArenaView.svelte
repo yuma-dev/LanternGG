@@ -212,7 +212,7 @@
     display: flex;
     align-items: center;
     gap: 11px;
-    background: linear-gradient(180deg, rgba(185, 140, 255, 0.05), transparent 60%), var(--card-2);
+    background: var(--card-2);
     border: 1px solid #221b33;
     border-radius: 10px;
     padding: 8px 10px;
@@ -267,7 +267,7 @@
     padding: 7px 9px;
   }
   .ritem.top {
-    background: linear-gradient(180deg, rgba(230, 180, 80, 0.08), transparent 70%), #13100a;
+    background: #13100a;
     border-color: #5a4a25;
     box-shadow: 0 0 14px -8px rgba(230, 180, 80, 0.5);
   }

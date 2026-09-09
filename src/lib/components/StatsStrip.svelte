@@ -86,8 +86,6 @@
     border-radius: 7px;
     font-weight: 800;
     font-size: 16px;
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent),
-      0 0 16px -4px color-mix(in srgb, currentColor 55%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent), 0 0 16px -4px color-mix(in srgb, currentColor 55%, transparent);
   }
 </style>
