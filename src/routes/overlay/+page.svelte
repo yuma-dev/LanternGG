@@ -951,7 +951,6 @@
   /* No panel behind the roster: each card carries its own surface so gameplay stays visible
      between them. Text that sits outside a card gets its own shadow instead. */
   .roster-overlay { position:absolute; left:3%; right:3%; top:3%; max-width:1180px; margin:auto; max-height:88%; overflow:auto; padding:6px 2px 14px; }
-  .roster-overlay :global(header), .roster-overlay :global(.team-label) { text-shadow:0 2px 10px #000, 0 0 22px #000; }
   .roster-overlay :global(article) { box-shadow:0 14px 40px #000a; }
   :global(html), :global(body) { background: transparent !important; margin: 0; overflow: hidden; }
   :global(*:focus), :global(*:focus-visible) { outline: none !important; }

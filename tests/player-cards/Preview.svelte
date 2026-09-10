@@ -13,6 +13,5 @@
 <style>
  nav{display:flex;gap:8px;align-items:center;margin-bottom:24px}nav span{flex:1;font-size:9px;letter-spacing:1.5px;color:#70818c}button{padding:7px 12px;border-radius:20px;background:#1b242d;color:#8a9ca9;font-size:11px}button.on{background:#244036;color:#b7e5d3}.loading{min-height:80vh;text-align:center;padding-top:35vh;background:radial-gradient(ellipse at center,#1a3440,#0d141b 70%);position:relative}.loading p{font-size:24px;color:#b1c8cd}.loading small{color:#758e99}.panel{position:absolute;inset:0;padding:16px 24px;text-align:left;overflow:auto}
  /* Mirrors the real overlay: no panel behind the roster, shadows on the cards themselves. */
- .panel :global(header),.panel :global(.team-label){text-shadow:0 2px 10px #000,0 0 22px #000}
  .panel :global(article){box-shadow:0 14px 40px #000a}
 </style>

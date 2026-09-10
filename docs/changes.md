@@ -3,7 +3,9 @@
 ## 0.15.0 - 2026-09-10
 
 - Desktop player cards now rest as a compact roster rail: summoner icon, picked champion, party mark, win rate and KDA per row, with the full card opening on hover or focus.
-- Removed the panel behind the Tab overlay roster so gameplay stays visible between cards.
+- Removed the panel behind the Tab overlay roster so gameplay stays visible between cards, and dropped every shadow drawn outside a card.
+- Removed the section title bar, queue label, party legend and collapse control from both places; the team rules are the only framing, and the refresh control moved onto the first rule.
+- Removed the provenance footer from the card; the stat rows already name their source on hover.
 - Redesigned the card around the player's own summoner icon, a team accent ring, two headline numbers, and a labelled stat list whose values are visible without hovering.
 - Replaced the party dots with a glyph whose shape carries the group size, next to a Duo/Trio/Squad/Five stack label.
 - Removed the physical/magic/true damage split from the card; the sampled ratio described the games played rather than the champion in front of the player.

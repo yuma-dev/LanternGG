@@ -81,10 +81,6 @@
    {#each rows as row}<CardHint text={row.detail}><span class="row"><dt>{row.label}</dt><dd>{row.value}</dd></span></CardHint>{/each}
   </dl>
   {/if}
-
-  <CardHint text={sample}>
-   <span class="foot"><i class:live={v.source==='Local Mayhem'}></i>{v.source==='Local Mayhem'?'Your history':v.source?'Public history':'Loading'}<em>{v.stats?.games??0} games</em></span>
-  </CardHint>
  </div>
 </article>
 <style>
@@ -102,8 +98,6 @@
  .top{position:absolute;top:11px;left:11px;right:11px;z-index:2;display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
  .you{font-size:8px;letter-spacing:1.4px;background:#0d151bcc;color:#b8eadb;border:1px solid #b8eadb40;border-radius:20px;padding:4px 8px}
  .content{position:relative;flex:1;display:flex;flex-direction:column;padding:68px 14px 13px;text-align:center}
- /* The footer sinks to the bottom so every card in a row lines up despite differing pill counts. */
- .content>:global(.hint:last-child){margin-top:auto}
  .avatar{position:relative;display:block;width:60px;height:60px;margin:0 auto}
  .avatar:before{content:'';position:absolute;inset:-26px;border-radius:50%;pointer-events:none;
   background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 22%,transparent),transparent)}
@@ -112,8 +106,8 @@
  .pick{position:absolute;right:-4px;bottom:-2px;width:23px;height:23px;border-radius:50%;object-fit:cover;border:2px solid #141922;background:#141922}
  .mastery{position:absolute;left:-3px;bottom:-1px;min-width:18px;height:18px;display:grid;place-items:center;padding:0 4px;
   border-radius:20px;background:#171d26;border:1px solid #ffffff14;color:#d8c69b;font-size:9px;font-weight:600}
- h3{margin:10px 0 0;font-size:16px;font-weight:650;letter-spacing:-.3px;color:#f4f7fa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 10px #000c,0 0 20px #000a}
- .who{margin:4px 0 0;display:flex;justify-content:center;align-items:center;gap:7px;font-size:9px;letter-spacing:.6px;color:#96a3b2;text-transform:uppercase;text-shadow:0 1px 8px #000c}
+ h3{margin:10px 0 0;font-size:16px;font-weight:650;letter-spacing:-.3px;color:#f4f7fa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 4px #000d}
+ .who{margin:4px 0 0;display:flex;justify-content:center;align-items:center;gap:7px;font-size:9px;letter-spacing:.6px;color:#96a3b2;text-transform:uppercase;text-shadow:0 1px 4px #000d}
  .who i{width:2px;height:2px;border-radius:50%;background:#4d5967}
  .numbers{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:14px}
  .numbers :global(.hint){flex:1;justify-content:center}
@@ -132,16 +126,13 @@
  .pill.mint{color:#a6d5c7;background:#72d6bd14;border-color:#72d6bd25}
  .pill.violet{color:#c6b6ed;background:#b497f216;border-color:#b497f228}
  .pill.gold{color:#e7c58c;background:#e7c58c14;border-color:#e7c58c26}
- .rows{margin:13px 0 0;padding:11px 0 0;border-top:1px solid #ffffff0c;display:flex;flex-direction:column;gap:1px}
+ /* The stat list sinks to the bottom so every card in a row lines up despite differing pill counts. */
+ .rows{margin:auto 0 0;padding:13px 0 0;border-top:1px solid #ffffff0c;display:flex;flex-direction:column;gap:1px}
  .rows :global(.hint){display:block;width:100%;border-radius:5px}
  .rows :global(.hint:hover){background:#ffffff07}
  .row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:3px 4px;font-size:10px;white-space:nowrap}
  dt{color:#7f8b99;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  dd{margin:0;color:#dbe3ec;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:58%}
- .foot{display:flex;align-items:center;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid #ffffff0c;width:100%;font-size:9px;color:#78848f;white-space:nowrap}
- .foot i{width:5px;height:5px;border-radius:50%;background:#5c6672;flex:none}
- .foot i.live{background:#6fd0b2;box-shadow:0 0 7px #6fd0b2aa}
- .foot em{font-style:normal;margin-left:auto;color:#93a0ad}
  @media(prefers-reduced-motion:reduce){article,.art img{transition:none}}
  /* Overlay cards sit over gameplay, so they tighten up and drop the deepest padding. */
  :global(.overlay-cards) .content{padding:62px 12px 11px}
@@ -149,6 +140,5 @@
  :global(.overlay-cards) h3{font-size:14px;margin-top:8px}
  :global(.overlay-cards) .metric b{font-size:21px}
  :global(.overlay-cards) .numbers{margin-top:10px}
- :global(.overlay-cards) .rows{margin-top:10px;padding-top:9px}
- :global(.overlay-cards) .foot{margin-top:9px;padding-top:8px}
+ :global(.overlay-cards) .rows{padding-top:10px}
 </style>
