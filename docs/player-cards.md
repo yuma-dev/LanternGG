@@ -1,15 +1,23 @@
 # Player cards
 
-Implemented in desktop 0.13.0; redesigned in 0.14.0. Cards appear above the desktop's main content and in the **Players** Tab overlay, selected automatically during the loading screen. Champion select shows visible teammates; the game roster adds opponents. The existing build modules are available under **Build**. Other public queues stay separately dated in each card's History hover detail.
+Implemented in desktop 0.13.0; redesigned in 0.14.0 and 0.15.0. The desktop shows a compact roster rail above the main content and opens one full card on hover. The **Players** Tab overlay shows every card at once, selected automatically during the loading screen. Champion select shows visible teammates; the game roster adds opponents. The existing build modules are available under **Build**.
 
-## Card design and interaction (0.14.3)
+## Card design and interaction (0.15.0)
 
-- Champion loading artwork is zoomed to 112% inside the clipped card to crop its shaded edges, with uniform 80% artwork brightness and a soft vertical fade into Lantern's dark surface, without card shadows or bottom stripes. Team headings distinguish allies and opponents. Champion icons are centered in equal-sided grid columns; champion names appear only in the portrait hover detail. Compact WR, KDA, average K/D/A, DPM, rank and mastery sit around insight pills.
-- Top-left dot count means possible duo/trio/squad/five-stack. Matching dot colors identify members of one historical group, independently of the current team's heading color. Hover or focus reveals names and evidence and highlights the other members. These are clues, never confirmed current parties. Unmarked players are not declared solo.
+- **Desktop rail.** Each player is one small row: their chosen summoner icon with the picked champion as a corner badge, their name, win rate and KDA, and a party mark when one applies. Hovering or focusing a row opens the full card as a floating panel anchored to it, flipped above the row when there is no space below. The panel stays open while the pointer is inside it, so its own hover details remain reachable. Escape and blur close it.
+- **Overlay.** The overlay draws no panel behind the roster; each card carries its own surface and shadow so gameplay stays visible between them. Headings outside the cards get a text shadow instead.
+- **Card.** Champion loading artwork fills the upper half behind a light top scrim and a fade into the card surface. The centre holds the player's summoner icon, ringed in the team accent, with the picked champion and champion mastery as corner badges. Below it: name, rank and level, then win rate and KDA as the two headline numbers, average K/D/A, evidence pills, and a labelled stat list. Cards in a row share a height and their footers line up.
+- **Stat list.** Damage per minute, kill share, games on the picked champion, most seen augment and most frequent past teammate each show their value outright. Rows only appear when the value exists; the hover adds sample context, not the number itself.
+- Party marks are a coloured glyph whose dot arrangement carries the group size (pair, triangle, diamond, pentagon) next to a Duo/Trio/Squad/Five stack label. Matching colours identify members of one historical group, independently of the team accent. Hover or focus reveals the members and evidence and dims everyone outside the group. These are clues, never confirmed current parties. Unmarked players are not declared solo.
 - Group marks require observed shared teams; overlapping pairs never manufacture a trio. Colors are deterministic for unchanged membership and distinct among displayed groups. Larger observed groups take precedence over their pair subsets.
-- Pills describe measured evidence (comfort pick, damage, KDA, participation, etc.). Every metric and pill exposes its source/sample context on hover or keyboard focus. Extra compact links expose common champions, augment occurrences, historical teammates and separately dated public history.
-- Damage composition uses only records with all three physical/magic/true components. Missing values remain unavailable; true zero values are retained. No made-up autofill, gankability, summoner spell or performance labels.
+- Pills describe measured evidence (comfort pick, damage, KDA, participation, etc.). Every metric, pill and stat row exposes its source and sample size on hover or keyboard focus. Hover text is kept to one or two short sentences.
+- The physical/magic/true damage split was removed from the card in 0.15.0: the sampled ratio tracks the games played rather than the champion in front of the player, so it read as noise. `Stats.damageTypes` is still computed and still requires records with all three components.
+- No made-up autofill, gankability, summoner spell or performance labels.
 - Small desktop windows use horizontal roster scrolling; the overlay has bounded vertical scrolling when both teams cannot fit. Reduced-motion settings disable decorative transitions.
+
+### Identity fields
+
+`player_roster()` returns `profileIconId` and `summonerLevel` straight from the summoner record the roster resolution already reads, so the summoner icon needs no second lookup and works in the overlay without the Data Dragon manifest. The icon URL is derived from a champion square-icon URL already in hand. Absent or zero values stay null and the card falls back to the champion icon.
 
 ### Loading-screen integration
 
@@ -19,7 +27,7 @@ In 0.14.4, cards are hidden in the idle lobby before queueing. Matchmaking and r
 
 ### Preview and validation
 
-Run `npm run preview:player-cards` and visit `http://127.0.0.1:1421/tests/player-cards/preview.html`. **Desktop cards** shows the redesign; **Loading / Tab demo** lets you hold Tab to reveal the compact layout. **Pin preview for inspection** keeps it visible for mouse inspection. This browser demo uses explicitly synthetic data and does not exercise the Windows game hook.
+Run `npm run preview:player-cards` and visit `http://127.0.0.1:1421/tests/player-cards/preview.html`. **Desktop cards** shows the roster rail and its hover panel; **Loading / Tab demo** lets you hold Tab to reveal the overlay. **Pin preview for inspection** keeps it visible for mouse inspection, and `?mode=loading&pin=1` opens straight into that state for a screenshot pass. This browser demo uses explicitly synthetic data and does not exercise the Windows game hook.
 
 Browser review verified ten champion images, party hover evidence, group highlighting, desktop and compact overlay layouts. The 1080p roster fits the native panel; smaller heights scroll. Automated checks cover damage availability/deduplication, non-transitive group markers, source precedence, and empty loading handoff retention. The Windows native loading-screen interaction still needs a live check in a subsequent match; the preceding live SGP validation remains recorded below.
 
@@ -76,7 +84,7 @@ Validated local Mayhem samples take display precedence over public Mayhem statis
 
 Per player, compute up to the 30 newest eligible observed local matches. KDA is `(sum kills + sum assists) / max(1, sum deaths)`. Wins use known outcomes; each metric has its own eligible sample count. Damage/min uses total known damage over the matching durations. Kill participation and damage share require a complete ten-person Mayhem scoreboard and all five relevant teammates' metrics. Augments count once per game; these are occurrence counts, not augment win rates. Resolved names use the existing Mayhem catalog and unknown IDs remain IDs.
 
-Historical teammate pairs count unique same-side games and UTC dates. Groups of 3–5 require at least two actual matches containing the whole subset on one side; pair chains cannot create a trio. Frequent partners outside the current roster are retained. Old partners on opposite current teams are labeled previous teammates. No evidence sets confirmed party membership. The UI suppresses redundant smaller groups when a larger group has all their evidence, but the analyzer retains each evidence set.
+Historical teammate pairs count unique same-side games and UTC dates. Groups of 3 to 5 require at least two actual matches containing the whole subset on one side; pair chains cannot create a trio. Frequent partners outside the current roster are retained. Old partners on opposite current teams are labeled previous teammates. No evidence sets confirmed party membership. The UI suppresses redundant smaller groups when a larger group has all their evidence, but the analyzer retains each evidence set.
 
 Roster leaders use the same local queue/source and metric, require two players with at least five known metric samples, retain ties, state the number compared, and stay provisional while local reads continue. These are sampled statistics, not skill rankings or win predictions. Separate public findings are labeled historical and reference their cards' public sample dates.
 

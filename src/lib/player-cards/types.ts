@@ -1,4 +1,4 @@
-export interface Player { id: string; clientPuuid: string; riotId: string; teamId: number; championId: number; isSelf: boolean }
+export interface Player { id: string; clientPuuid: string; riotId: string; teamId: number; championId: number; isSelf: boolean; profileIconId?: number | null; summonerLevel?: number | null }
 export interface Roster { gameplayStarted?: boolean; scope: string; platform: string | null; phase: string; queueId: number | null; players: Player[] }
 export interface Participant {
   clientPuuid: string; riotId: string | null; teamId: number | null; playerSubteamId: number | null;

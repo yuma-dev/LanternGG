@@ -1,30 +1,40 @@
 # Changes
 
-## 0.14.5 — 2026-09-10
+## 0.15.0 - 2026-09-10
+
+- Desktop player cards now rest as a compact roster rail: summoner icon, picked champion, party mark, win rate and KDA per row, with the full card opening on hover or focus.
+- Removed the panel behind the Tab overlay roster so gameplay stays visible between cards.
+- Redesigned the card around the player's own summoner icon, a team accent ring, two headline numbers, and a labelled stat list whose values are visible without hovering.
+- Replaced the party dots with a glyph whose shape carries the group size, next to a Duo/Trio/Squad/Five stack label.
+- Removed the physical/magic/true damage split from the card; the sampled ratio described the games played rather than the champion in front of the player.
+- Shortened every hover explanation and removed the remaining em and en dashes from the feature and the documentation.
+- Roster identities now carry `profileIconId` and `summonerLevel` from the summoner record the roster read already performs.
+
+## 0.14.5 - 2026-09-10
 
 - Excluded generated build output and preview artifacts from both frontend development watchers, fixing a measured idle Vite CPU spike caused by repeated Windows filesystem notifications.
 
-## 0.14.4 — 2026-09-09
+## 0.14.4 - 2026-09-09
 
 - Hide player cards before queueing; automatically deselect Players after loading while allowing manual reopening.
 - Detect gameplay via the local game clock rather than the shared loading/InProgress phase.
 - Poll champion select at 500 ms, show pick intent, retain stats during swaps, and debounce only public champion enrichment.
 - Reuse lockfile discovery paths and parallelize independent local metadata calls. No homeserver contract changes.
 
-## 0.14.3 — 2026-09-09
+## 0.14.3 - 2026-09-09
 
 - Darkened player-card artwork uniformly to 80% brightness while preserving text, icons and stat contrast.
 
-## 0.14.2 — 2026-09-09
+## 0.14.2 - 2026-09-09
 
 - Zoomed the original loading-screen artwork to 112% to crop out its shaded edges.
 
-## 0.14.1 — 2026-09-09
+## 0.14.1 - 2026-09-09
 
 - Removed player-card bottom stripes and visible champion-name labels.
 - Removed card shadows, softened the artwork fade, and centered champion icons independently of rank/mastery text.
 
-## 0.14.0 — 2026-09-09
+## 0.14.0 - 2026-09-09
 
 - Rebuilt player cards with champion artwork, compact evidence pills, rank/mastery badges, damage composition, and hover details.
 - Added colored duo/trio/squad clues with shared-member highlighting and separate ally/opponent accents.
@@ -32,7 +42,7 @@
 - Share revisioned display snapshots from the desktop to the overlay without a second history scan; preserve teammates through an empty GameStart handoff.
 - Added a desktop/loading browser demo and regression coverage for damage samples, historical group membership and loading transitions.
 
-## 0.13.0 — 2026-09-09
+## 0.13.0 - 2026-09-09
 
 - Added collapsible visible-player stat cards during lobby, champion select, and active matches.
 - Stream public profile, rank, mastery, history and roster findings from the homeserver; preserve partial sections and label dated public samples.

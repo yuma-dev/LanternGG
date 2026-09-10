@@ -199,8 +199,12 @@ pub async fn player_roster() -> Result<Value, String> {
         }
         let champion = p["championId"].as_u64().filter(|id| *id > 0)
             .or_else(|| p["championPickIntent"].as_u64()).unwrap_or(0);
+        // The summoner record we already resolved carries the player's chosen icon and level;
+        // both are cheap identity fields, so the card never needs a second lookup for them.
         players.push(json!({"id":resolved, "clientPuuid":resolved, "riotId":name,
-            "teamId":side, "championId":champion, "isSelf":resolved == account}));
+            "teamId":side, "championId":champion, "isSelf":resolved == account,
+            "profileIconId":identity["profileIconId"].as_i64().filter(|id| *id > 0),
+            "summonerLevel":identity["summonerLevel"].as_i64().filter(|n| *n > 0)}));
     }
     if let Ok(mut s) = session().lock() {
         s.visible = seen;
