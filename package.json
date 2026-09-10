@@ -1,6 +1,6 @@
 {
   "name": "tauri-app",
-  "version": "0.12.0",
+  "version": "0.14.5",
   "description": "",
   "type": "module",
   "scripts": {
@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+    "test:player-cards": "node --test tests/player-cards/*.test.mjs",
+    "preview:player-cards": "node tests/player-cards/preview-server.mjs",
     "tauri": "tauri",
     "version:sync": "node scripts/sync-version.mjs",
     "release:preview": "node scripts/release-preview.mjs",

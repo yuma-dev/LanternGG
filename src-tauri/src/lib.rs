@@ -17,6 +17,7 @@ mod lcu;
 pub mod log;
 mod liveclient;
 mod match_sync;
+mod player_cards;
 mod overlay;
 mod riotdata;
 mod settings;
@@ -1498,6 +1499,10 @@ pub fn run() {
             get_build,
             list_champions,
             get_client_state,
+            player_cards::player_roster,
+            player_cards::publish_player_cards,
+            player_cards::get_player_cards_snapshot,
+            player_cards::player_history_page,
             get_augments,
             get_prismatic,
             apply_build,

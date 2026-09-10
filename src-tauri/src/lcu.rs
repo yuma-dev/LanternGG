@@ -38,16 +38,53 @@ pub fn discover() -> Option<Lockfile> {
 }
 
 fn lockfile_path() -> Option<PathBuf> {
+    // Cache only the location, never credentials. Every discover() still rereads the lockfile.
+    // Avoid enumerating every Windows process on each fast champion-select poll.
+    static PATH: std::sync::OnceLock<std::sync::Mutex<Option<(std::time::Instant, PathBuf)>>> = std::sync::OnceLock::new();
+    let cache = PATH.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(saved) = cache.lock() {
+        if let Some((at, path)) = saved.as_ref() {
+            if at.elapsed() < std::time::Duration::from_secs(5) && path.exists() { return Some(path.clone()); }
+        }
+    }
+    let found = find_lockfile_path();
+    if let Ok(mut saved) = cache.lock() { *saved = found.clone().map(|p| (std::time::Instant::now(), p)); }
+    found
+}
+
+fn find_lockfile_path() -> Option<PathBuf> {
     // Find LeagueClientUx.exe and read the lockfile sitting in its install dir.
     let mut sys = sysinfo::System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     for proc in sys.processes().values() {
-        if proc.name().to_string_lossy().contains("LeagueClientUx") {
+        if proc.name().to_string_lossy().contains("LeagueClient") {
             if let Some(exe) = proc.exe() {
                 if let Some(dir) = exe.parent() {
                     let lf = dir.join("lockfile");
                     if lf.exists() {
                         return Some(lf);
+                    }
+                }
+            }
+        }
+    }
+    // The UX can exit during a match, and an elevated LeagueClient may hide its exe path.
+    // Riot's installation registry still identifies the lockfile without scanning drives.
+    let program_data = std::env::var_os("ProgramData").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:/ProgramData"));
+    if let Ok(raw) = std::fs::read_to_string(program_data.join("Riot Games/RiotClientInstalls.json")) {
+        if let Ok(installs) = serde_json::from_str::<Value>(&raw) {
+            if let Some(paths) = installs["associated_client"].as_object() {
+                for dir in paths.keys() {
+                    let root = PathBuf::from(dir);
+                    if !root.join("LeagueClient.exe").exists() { continue; }
+                    let lf = root.join("lockfile");
+                    if let Ok(raw) = std::fs::read_to_string(&lf) {
+                        let pid = raw.split(':').nth(1).and_then(|p| p.parse::<u32>().ok());
+                        if pid.and_then(|p| sys.process(sysinfo::Pid::from_u32(p)))
+                            .is_some_and(|p| p.name().to_string_lossy().contains("LeagueClient")) {
+                            return Some(lf);
+                        }
                     }
                 }
             }
@@ -97,10 +134,13 @@ impl Lcu {
     pub async fn get(&self, path: &str) -> Result<Value, String> {
         self.client
             .get(format!("{}{}", self.base, path))
+            .timeout(std::time::Duration::from_secs(5))
             .header("Authorization", &self.auth)
             .send()
             .await
             .map_err(|e| e.to_string())?
+            .error_for_status()
+            .map_err(|e| format!("LCU HTTP {}", e.status().map(|s| s.as_u16()).unwrap_or(0)))?
             .json::<Value>()
             .await
             .map_err(|e| e.to_string())

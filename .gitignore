@@ -19,3 +19,6 @@ vite.config.ts.timestamp-*
 
 # Generated release notes draft (npm run release:preview)
 /RELEASE_DRAFT.md
+
+# Generated design preview screenshots
+/artifacts

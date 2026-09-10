@@ -25,8 +25,9 @@ export default defineConfig(async () => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // Generated output is not frontend source. Windows can continuously report
+      // directory rename events here, making Vite rescan the build tree while idle.
+      ignored: ["**/src-tauri/**", "**/build", "**/build/**", "**/.svelte-kit/output/**", "**/.svelte-kit/player-cards-preview/**", "**/artifacts/**"],
     },
   },
 }));

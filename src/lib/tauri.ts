@@ -56,6 +56,10 @@ export const listChampions = () => invoke<ChampRef[]>("list_champions");
 
 export const getClientState = () => invoke<ClientState>("get_client_state");
 
+export const getPlayerRoster = () => invoke<import('./player-cards/types').Roster>('player_roster');
+export const getPlayerHistoryPage = (scope: string, clientPuuid: string, startIndex: number, count: number) =>
+  invoke<import('./player-cards/types').HistoryPage>('player_history_page', {scope, clientPuuid, startIndex, count});
+
 // Arena and Mayhem augments live in separate id/slug namespaces - pass the mode being viewed.
 export const getAugments = (mode: "arena" | "mayhem" = "arena") =>
   invoke<any[]>("get_augments", { mode });
@@ -265,6 +269,9 @@ export function onLogLines(cb: (lines: LogLine[]) => void): Promise<UnlistenFn> 
 
 // ----- Custom window controls (decorations are off) -----
 export const win = getCurrentWindow();
+export const publishPlayerCards = (data: import('./player-cards/types').CardSnapshot['data']) => invoke('publish_player_cards', {data});
+export const getPlayerCardsSnapshot = () => invoke<import('./player-cards/types').CardSnapshot | null>('get_player_cards_snapshot');
+export const onPlayerCardsSnapshot = (cb:(s:import('./player-cards/types').CardSnapshot)=>void) => listen<import('./player-cards/types').CardSnapshot>('player-cards-state', e=>cb(e.payload));
 export const minimizeWindow = () => win.minimize();
 export const toggleMaximize = () => win.toggleMaximize();
 export const closeWindow = () => win.close();

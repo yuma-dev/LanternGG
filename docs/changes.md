@@ -1,0 +1,44 @@
+# Changes
+
+## 0.14.5 — 2026-09-10
+
+- Excluded generated build output and preview artifacts from both frontend development watchers, fixing a measured idle Vite CPU spike caused by repeated Windows filesystem notifications.
+
+## 0.14.4 — 2026-09-09
+
+- Hide player cards before queueing; automatically deselect Players after loading while allowing manual reopening.
+- Detect gameplay via the local game clock rather than the shared loading/InProgress phase.
+- Poll champion select at 500 ms, show pick intent, retain stats during swaps, and debounce only public champion enrichment.
+- Reuse lockfile discovery paths and parallelize independent local metadata calls. No homeserver contract changes.
+
+## 0.14.3 — 2026-09-09
+
+- Darkened player-card artwork uniformly to 80% brightness while preserving text, icons and stat contrast.
+
+## 0.14.2 — 2026-09-09
+
+- Zoomed the original loading-screen artwork to 112% to crop out its shaded edges.
+
+## 0.14.1 — 2026-09-09
+
+- Removed player-card bottom stripes and visible champion-name labels.
+- Removed card shadows, softened the artwork fade, and centered champion icons independently of rank/mastery text.
+
+## 0.14.0 — 2026-09-09
+
+- Rebuilt player cards with champion artwork, compact evidence pills, rank/mastery badges, damage composition, and hover details.
+- Added colored duo/trio/squad clues with shared-member highlighting and separate ally/opponent accents.
+- Made Players the default Tab overlay during loading and gameplay, with Build retaining the existing modules.
+- Share revisioned display snapshots from the desktop to the overlay without a second history scan; preserve teammates through an empty GameStart handoff.
+- Added a desktop/loading browser demo and regression coverage for damage samples, historical group membership and loading transitions.
+
+## 0.13.0 — 2026-09-09
+
+- Added collapsible visible-player stat cards during lobby, champion select, and active matches.
+- Stream public profile, rank, mastery, history and roster findings from the homeserver; preserve partial sections and label dated public samples.
+- Automatically load EUW Mayhem history through native SGP calls: fair 20+10 pagination, three-request limit, account-scoped caches and credential isolation.
+- Analyze validated local samples in a worker: KDA, wins, champions, augments, damage, metric availability, frequent teammates, historical groups and tied roster leaders.
+- Prevent stale scans and empty public Mayhem snapshots from overwriting valid local results.
+- Discover the League lockfile through Riot's installed-client registry when the UX process exits during a game or an elevated client hides its executable path.
+- Added payload fixtures, stream/analysis tests, native and explicit live tests, and a browser fixture preview.
+- Live EUW verification: all ten players resolved; own and other-player histories paginated to 30 unique matches with no rejected records. Latest matches matched LCU history for both targets.

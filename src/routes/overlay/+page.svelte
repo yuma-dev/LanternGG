@@ -1,5 +1,14 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import PlayerCards from '$lib/components/PlayerCards.svelte';
+  import {PlayerCardsState} from '$lib/player-cards/state.svelte';
+  import {getPlayerCardsSnapshot,onPlayerCardsSnapshot} from '$lib/tauri';
+  import type {CardSnapshot} from '$lib/player-cards/types';
+  const rosterCards = new PlayerCardsState();
+  let gameTab = $state<'players'|'build'>('players');
+  import {OverlayRosterPolicy} from '$lib/player-cards/overlay-policy';
+  const rosterPolicy=new OverlayRosterPolicy();
+  $effect(()=>{const next=rosterPolicy.update(rosterCards.roster);if(next)gameTab=next;});
   import { app } from "$lib/state.svelte";
   import { ensureLol, lol } from "$lib/lol.svelte";
   import {
@@ -471,7 +480,7 @@
     });
   }
   $effect(() => {
-    void [context, tabHeld, scan, scanErr, scanning, gameBuild, buildModules, modulePos, enabledMods, drag, railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
+    void [gameTab, rosterCards.roster, context, tabHeld, scan, scanErr, scanning, gameBuild, buildModules, modulePos, enabledMods, drag, railLeft, railTop, panelLeft, optionsOpen, showModules, panelOpen, opacity, app.build, app.client, app.applyStatus, app.outOfSync];
     reportHitRects();
   });
 
@@ -543,6 +552,18 @@
     ];
     // Log context/present transitions only (overlay-target fires every tracker tick).
     let lastGeoKey = "";
+    let snapshotRevision = 0, disposed = false;
+    const receiveCards = (snapshot:CardSnapshot|null) => {
+      if(disposed || !snapshot || snapshot.revision <= snapshotRevision) return;
+      snapshotRevision = snapshot.revision;
+      Object.assign(rosterCards,snapshot.data);
+    };
+    unsubs.push(()=>{disposed=true});
+    onPlayerCardsSnapshot(receiveCards).then(u=>{
+      if(disposed){u();return;}
+      unsubs.push(u);
+      void getPlayerCardsSnapshot().then(receiveCards).catch(()=>{});
+    }).catch(()=>{});
     onOverlayTarget((t) => {
       geo = t;
       const k = `${t.present} ${t.context ?? "-"}`;
@@ -626,6 +647,9 @@
       <!-- Build modules - toggled on via the bottom chips, shown only while Tab is held (so a
            hidden/off module renders nothing and costs nothing). Drag by the header. -->
       {#if tabHeld}
+        {#if gameTab === 'players'}
+          <div class="roster-overlay hit"><PlayerCards cards={rosterCards} connect={false} overlay={true}/></div>
+        {:else}
         {#each buildModules as mod (mod.id)}
           {#if enabledMods.has(mod.id)}
             {@const p = posOf(mod.id)}
@@ -730,12 +754,15 @@
         {/if}
 
         <!-- Module toggle chips - bottom-center, only while Tab is held; all off by default -->
+        {/if}
         <div class="g-toggles hit">
-          {#if buildModules.length}
+          <button class="g-chip" class:on={gameTab==='players'} onclick={()=>gameTab='players'}>Players</button>
+          <button class="g-chip" class:on={gameTab==='build'} onclick={()=>gameTab='build'}>Build</button>
+          {#if gameTab==='build' && buildModules.length}
             {#each buildModules as mod (mod.id)}
               <button class="g-chip" class:on={enabledMods.has(mod.id)} onclick={() => toggleMod(mod.id)}>{mod.title}</button>
             {/each}
-          {:else}
+          {:else if gameTab==='build'}
             <span class="g-toggle-tip">Build modules appear once your champion is detected</span>
           {/if}
         </div>
@@ -921,6 +948,7 @@
 </div>
 
 <style>
+  .roster-overlay { position:absolute; left:3%; right:3%; top:3%; max-width:1180px; margin:auto; max-height:87%; overflow:auto; padding:20px; border-radius:16px; background:#10161df5; box-shadow:0 20px 80px #0008; }
   :global(html), :global(body) { background: transparent !important; margin: 0; overflow: hidden; }
   :global(*:focus), :global(*:focus-visible) { outline: none !important; }
   .stage {

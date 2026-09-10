@@ -13,6 +13,16 @@ use serde_json::Value;
 
 const BASE: &str = "https://127.0.0.1:2999/liveclientdata";
 
+/// A positive game clock distinguishes gameplay from the LCU's shared loading/InProgress phase.
+pub async fn gameplay_started() -> bool {
+    let response = client().get(format!("{BASE}/gamestats"))
+        .timeout(std::time::Duration::from_millis(400)).send().await;
+    let Ok(response) = response else { return false; };
+    let Ok(response) = response.error_for_status() else { return false; };
+    let Ok(data) = response.json::<Value>().await else { return false; };
+    data["gameTime"].as_f64().is_some_and(|time| time.is_finite() && time > 0.0)
+}
+
 fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
