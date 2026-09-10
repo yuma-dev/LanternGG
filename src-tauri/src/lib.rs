@@ -369,21 +369,11 @@ async fn style_item_sets(build: &Value, slug: &str, name: &str, mode: &str) -> V
 /// Write our builds as item sets into the on-disk `Config` files the in-game shop actually reads,
 /// and (optionally) clear the sets other apps left behind.
 ///
-/// The in-game shop does NOT read the LCU account store - it reads item-set JSON files under the
-/// install's `Config` dir and shows, as the auto-selected set, the top one sorted by `priority`
-/// then `sortrank` among those matching the champion + map. Other apps (Blitz, OP.GG) win that
-/// slot by dropping `priority:true` files in `Config/Global/Recommended`. So we do the same: write
-/// ours into `Global/Recommended` with `priority:true` + a `sortrank` above theirs.
-///
-/// `wipe_others` (the `clearOtherItemSets` setting, off by default) controls whether we also DELETE
-/// every other app's set. When off we only remove our own previous copies (never a duplicate of
-/// ours) and leave Blitz/OP.GG/your own sets alone - ours still wins focus via the higher sortrank.
-///
-/// We write EVERY style the champion+mode has, not just the one being applied. The client reads
-/// item sets when the game starts, so a set that isn't on disk by then can never be reached - and
-/// writing them all is what lets you switch build mid-game from the shop's own dropdown. Only the
-/// applied style carries `priority` and the top `sortrank`; the rest sit just under it, so they
-/// are listed without stealing the auto-selected slot.
+/// All styles must exist before the game starts. Priority/sortrank alone did not select the
+/// applied style in the live Malzahar test: AD won instead. Prefix only the applied build filename and title with 0
+/// to put it first so alphabetical fallback agrees with our requested priority.
+/// This does not control an already-open shop or override a user's in-game selection.
+/// `wipe_others` is opt-in; otherwise only our previous exports are removed.
 #[cfg(windows)]
 struct DiskItemSet {
     /// Style param ("recommended", "ap", ...); also the filename suffix.
@@ -443,10 +433,7 @@ fn write_disk_item_sets(
     let champ_dir = config.join("Champions").join(internal_name).join("Recommended");
     clear_ours(&champ_dir);
 
-    // 2. Write ours into Global/Recommended - the exact location + shape Blitz/OP.GG use, proven to
-    //    surface AND auto-select. `championKey` scopes it to this champion; `priority:true` + a
-    //    `sortrank` above theirs wins the focused slot. When the user opted into the aggressive
-    //    cleanup, also wipe every other app's set here and in the champion folder.
+    // Keep all exports in the location the game already reads.
     let global = config.join("Global").join("Recommended");
     fs::create_dir_all(&global)?;
     if wipe_others {
@@ -461,9 +448,14 @@ fn write_disk_item_sets(
     const RANK_ACTIVE: i64 = 1_000_000_101;
     const RANK_ALT_TOP: i64 = 1_000_000_100;
 
+    // Sort before writing: neither manifest order nor async fetch completion determines focus.
+    let mut ordered: Vec<_> = sets.iter()
+        .filter(|set| set.blocks.iter().any(|(_, ids)| !ids.is_empty()))
+        .collect();
+    ordered.sort_by(|a, b| (!a.active, &a.title, &a.style).cmp(&(!b.active, &b.title, &b.style)));
     let mut written = 0usize;
     let mut alt = 0i64;
-    for set in sets {
+    for set in ordered {
         let blocks_json: Vec<Value> = set
             .blocks
             .iter()
@@ -484,24 +476,25 @@ fn write_disk_item_sets(
             alt += 1;
             r
         };
+        // Keep IDs independent of order and priority when the applied style changes.
+        let stem: String = set.style.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+        let stem = if stem.is_empty() { "style".to_string() } else { stem };
+        let prefix = if set.active { "0-" } else { "" };
         let json = json!({
-            "title": set.title,
+            "title": if set.active { format!("0 {}", set.title) } else { set.title.clone() },
+            "uid": format!("LanternGG-{champ_id}-{map_id}-{stem}"),
             "championKey": internal_name,  // legacy disk-format scoping (what Blitz uses)
             "associatedChampions": [champ_id],
             "associatedMaps": [map_id],
             "map": "any",
             "mode": "any",
             "type": "custom",
-            "priority": set.active,        // the field that makes the shop auto-select ours
+            "priority": set.active,        // a preference, not a guaranteed selection API
             "sortrank": sortrank,
             "startedFrom": "blank",
             "blocks": blocks_json,
         });
-        // metasrc style params are [a-z0-9], but the filename is attacker-adjacent data from a
-        // scrape - keep it to characters that can't escape the directory.
-        let stem: String = set.style.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-        let stem = if stem.is_empty() { "style".to_string() } else { stem };
-        fs::write(global.join(format!("LanternGG-{stem}.json")), serde_json::to_vec_pretty(&json)?)?;
+        fs::write(global.join(format!("LanternGG-{prefix}{stem}.json")), serde_json::to_vec_pretty(&json)?)?;
         written += 1;
     }
     Ok(written)
@@ -1652,7 +1645,7 @@ mod item_set_tests {
         serde_json::from_str(&std::fs::read_to_string(dir.join(file)).unwrap()).unwrap()
     }
 
-    /// Only the applied style may carry `priority` (that is what auto-selects it in the shop);
+    /// Only the applied style may carry `priority`;
     /// the alternates still have to be written, and ranked under it but above Blitz.
     #[test]
     fn writes_every_style_but_prioritizes_only_the_active_one() {
@@ -1666,7 +1659,7 @@ mod item_set_tests {
         let n = write_disk_item_sets(&install, "Pyke", 555, 12, &sets, false).unwrap();
         assert_eq!(n, 3);
 
-        let active = read(&global, "LanternGG-mpen.json");
+        let active = read(&global, "LanternGG-0-mpen.json");
         assert_eq!(active["priority"], json!(true));
         let active_rank = active["sortrank"].as_i64().unwrap();
 
@@ -1680,6 +1673,37 @@ mod item_set_tests {
         let _ = std::fs::remove_dir_all(&install);
     }
 
+    #[test]
+    fn applied_style_wins_alphabetical_fallback_and_ids_survive_focus_changes() {
+        let install = tmp_install("fallback");
+        let global = install.join("Config/Global/Recommended");
+        let mut sets = vec![
+            set("ad", "AD", false, vec![3031]),
+            set("cdr", "CDR", false, vec![6655]),
+            set("recommended", "Recommended", true, vec![6655]),
+        ];
+        write_disk_item_sets(&install, "Malzahar", 90, 12, &sets, false).unwrap();
+        let first_export = read(&global, "LanternGG-0-recommended.json");
+        let mut names: Vec<_> = std::fs::read_dir(&global).unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names[0], "LanternGG-0-recommended.json");
+        let mut titles: Vec<_> = names.iter().map(|name| read(&global, name)["title"].as_str().unwrap().to_owned()).collect();
+        titles.sort();
+        assert!(titles[0].ends_with("Recommended"));
+        assert_ne!(first_export["uid"], read(&global, "LanternGG-ad.json")["uid"]);
+        assert_eq!(read(&global, "LanternGG-ad.json")["title"], sets[0].title);
+        assert_eq!(first_export["title"], format!("0 {}", sets[2].title));
+        sets[1].active = true;
+        sets[2].active = false;
+        write_disk_item_sets(&install, "Malzahar", 90, 12, &sets, false).unwrap();
+        assert!(read(&global, "LanternGG-0-cdr.json")["title"].as_str().unwrap().starts_with("0 "));
+        assert_eq!(first_export["uid"], read(&global, "LanternGG-recommended.json")["uid"]);
+        assert!(!global.join("LanternGG-0-recommended.json").exists());
+        assert_eq!(std::fs::read_dir(&global).unwrap().count(), 3);
+        let _ = std::fs::remove_dir_all(&install);
+    }
+
     /// An empty style is noise in the shop's dropdown, so it is dropped rather than written.
     #[test]
     fn skips_styles_with_nothing_buyable() {
@@ -1688,7 +1712,8 @@ mod item_set_tests {
         let sets = vec![set("recommended", "Recommended", true, vec![126697]), set("crit", "Crit", false, vec![])];
         let n = write_disk_item_sets(&install, "Pyke", 555, 12, &sets, false).unwrap();
         assert_eq!(n, 1);
-        assert!(!global.join("LanternGG-crit.json").exists());
+        assert_eq!(std::fs::read_dir(&global).unwrap().count(), 1);
+        assert!(global.join("LanternGG-0-recommended.json").exists());
         let _ = std::fs::remove_dir_all(&install);
     }
 

@@ -114,9 +114,9 @@ Known gaps / refinements:
 - The init script is a Rust `r##"..."##` raw string (the JS contains `"#`).
 - Push side: one dedicated rune page, replaced each time (never accumulate → avoids
   "Max pages reached" / 413). Auto-push fires on LOCK, never hover.
-- Item sets go to DISK (`Config/Global/Recommended/LanternGG-<style>.json`), not the LCU account
-  store - only the disk files honour `priority`, which is what auto-selects ours in the shop. One
-  file per style with data, since the client reads item sets at game START: a style not on disk by
-  then can never be reached, and writing them all is what lets you change build mid-game from the
-  shop dropdown. Only the applied style gets `priority` + the top `sortrank`. Our own stale files
-  are swept each push (matched by the two-separator title), other apps' are left alone.
+- Item sets go to DISK (`Config/Global/Recommended/LanternGG-<style>.json`).
+  All nonempty styles are imported before game start, with the applied style first in both
+  filename and displayed title using a `0` prefix only on the applied set. Priority and high sortrank remain preferences;
+  they alone did not select Recommended during the live Malzahar test (AD appeared instead).
+  Stable champion/map/style IDs distinguish the sets across reimports. A current-game manual
+  selection is not changed by this writer. See [Item sets](item-sets.md) for evidence and limits.

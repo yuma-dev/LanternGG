@@ -1,5 +1,13 @@
 # Changes
 
+## 0.15.2 - 2026-09-10
+
+- Prefix only the active item set with `0`; leave alternative set names and filenames unnumbered.
+
+## 0.15.1 - 2026-09-10
+
+- Number item-set filenames and shop titles with the applied build first, avoiding AD-first alphabetical fallback while retaining every style. Add stable set IDs. Initial shop selection still needs a next-game check.
+
 ## 0.15.0 - 2026-09-10
 
 - Desktop player cards now rest as a compact roster rail: summoner icon, picked champion, party mark, win rate and KDA per row, with the full card opening on hover or focus.

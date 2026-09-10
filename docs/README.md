@@ -6,6 +6,7 @@ Read the relevant feature contract before editing. Specifications are updated in
 | --- | --- |
 | [Development runtime](development.md) | Dev-server file watching, generated-output exclusions and CPU measurements |
 | [Player cards](player-cards.md) | Visible roster, homeserver stream, native SGP bridge, worker analysis, merge rules, live validation |
+| [Item sets](item-sets.md) | Shop export ordering, default style and live validation limits |
 | [Changes](changes.md) | Desktop release versions and behavior changes |
 | [UI data contract](ui-data-contract.md) | Build data, assets, and frontend data conventions |
 | [Personal match history](match-history-spec.md) | Local SQLite history and profile statistics |
