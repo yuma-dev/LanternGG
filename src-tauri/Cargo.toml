@@ -1,6 +1,6 @@
 [package]
 name = "tauri-app"
-version = "0.15.2"
+version = "0.15.5"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -71,6 +71,7 @@ windows = { version = "0.61", features = [
     "Win32_Storage_Xps", # PrintWindow (better game/borderless capture than BitBlt)
     "Win32_Security", # OpenProcessToken/TokenElevation - detect elevated game (UIPI diagnosis)
     "Win32_System_Threading", # OpenProcess for the game pid's token
+    "Win32_System_Diagnostics_ToolHelp", # CreateToolhelp32Snapshot - cheap process lookups (procs.rs)
     "Win32_UI_Shell", # ShellExecuteW("runas") - one-click relaunch as administrator
     # WinRT OCR (Windows.Media.Ocr) for the augment scanner - same engine as ocr.ps1.
     "Foundation",

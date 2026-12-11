@@ -492,10 +492,17 @@
   let rafCount = 0;
   let timerCount = 0;
   function startDiagnostics(): () => void {
-    let rafId = requestAnimationFrame(function rafLoop() {
-      rafCount++;
-      rafId = requestAnimationFrame(rafLoop);
-    });
+    // One rAF probe per heartbeat instead of a permanent rAF loop: a loop keeps this full-screen
+    // transparent webview producing BeginFrames at display rate for the whole match (renderer +
+    // GPU process + host wakeups) just to feed a diagnostic counter. raf=1 still means "rAF is
+    // alive", raf=0 still means "throttled/suspended".
+    let rafId = 0;
+    const probeRaf = () => {
+      rafId = requestAnimationFrame(() => {
+        rafCount++;
+      });
+    };
+    probeRaf();
     const timerId = setInterval(() => timerCount++, 500);
     let lastRaf = 0, lastTimer = 0, lastBeat = performance.now();
     const beat = () => {
@@ -509,6 +516,7 @@
       lastRaf = rafCount;
       lastTimer = timerCount;
       lastBeat = now;
+      probeRaf();
     };
     const hbId = setInterval(beat, 3000);
     const lifeEvents = ["visibilitychange", "freeze", "resume", "pagehide", "pageshow"];
@@ -1132,7 +1140,7 @@
   .apply.glow:hover { filter: brightness(1.06); }
   /* Expanding ring on a pseudo-element: transform + opacity only, so it stays on the
      compositor and the card underneath is never repainted per frame. */
-  .apply.glow::after { content: ""; position: absolute; inset: -2px; border-radius: 11px; border: 2px solid #2bd47e; pointer-events: none; animation: ring 1.4s var(--ease) infinite; }
+  .apply.glow::after { content: ""; position: absolute; inset: -2px; border-radius: 11px; border: 2px solid #2bd47e; pointer-events: none; animation: ring 1.4s var(--ease) 4; } /* finite: an infinite loop composites the full-screen overlay at display rate */
   @keyframes ring { 0% { opacity: 0.7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.12, 1.35); } }
 
   .c-title { display: flex; align-items: center; gap: 7px; font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: #9aa5b4; }

@@ -224,3 +224,12 @@ input::placeholder {
     transition-duration: 0.001s !important;
   }
 }
+
+/* Main window not focused (see routes/+layout.svelte): freeze every animation. A running CSS
+   animation forces Chromium to composite at the display rate, and occlusion throttling is
+   disabled app-wide for the overlay's sake, so without this the app animated behind the game. */
+html.unfocused *,
+html.unfocused *::before,
+html.unfocused *::after {
+  animation-play-state: paused !important;
+}

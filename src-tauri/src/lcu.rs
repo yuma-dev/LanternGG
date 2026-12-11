@@ -53,17 +53,14 @@ fn lockfile_path() -> Option<PathBuf> {
 }
 
 fn find_lockfile_path() -> Option<PathBuf> {
-    // Find LeagueClientUx.exe and read the lockfile sitting in its install dir.
-    let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    for proc in sys.processes().values() {
-        if proc.name().to_string_lossy().contains("LeagueClient") {
-            if let Some(exe) = proc.exe() {
-                if let Some(dir) = exe.parent() {
-                    let lf = dir.join("lockfile");
-                    if lf.exists() {
-                        return Some(lf);
-                    }
+    // Find LeagueClientUx.exe and read the lockfile sitting in its install dir. Toolhelp snapshot
+    // + one exe-path query per match (procs.rs) - this was a full sysinfo refresh of every process.
+    for pid in crate::procs::pids_named(&["LeagueClient"]) {
+        if let Some(exe) = crate::procs::exe_path(pid) {
+            if let Some(dir) = exe.parent() {
+                let lf = dir.join("lockfile");
+                if lf.exists() {
+                    return Some(lf);
                 }
             }
         }
@@ -81,8 +78,8 @@ fn find_lockfile_path() -> Option<PathBuf> {
                     let lf = root.join("lockfile");
                     if let Ok(raw) = std::fs::read_to_string(&lf) {
                         let pid = raw.split(':').nth(1).and_then(|p| p.parse::<u32>().ok());
-                        if pid.and_then(|p| sys.process(sysinfo::Pid::from_u32(p)))
-                            .is_some_and(|p| p.name().to_string_lossy().contains("LeagueClient")) {
+                        if pid.and_then(crate::procs::name_of)
+                            .is_some_and(|n| n.contains("LeagueClient")) {
                             return Some(lf);
                         }
                     }

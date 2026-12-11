@@ -42,6 +42,52 @@ pub fn game_overlay_active() -> bool {
     debug_on() || GAME_SHOWN.load(Ordering::Relaxed)
 }
 
+/// The overlay's raw HWND, cached once by the tracker. PERF: `WebviewWindow::hwnd()`,
+/// `scale_factor()`, `is_visible()` etc. are NOT plain getters - each one posts a user event to
+/// tao's event loop on the main thread and blocks for the reply. Every such wakeup makes tao run
+/// a full WM_PAINT round (RedrawWindow(RDW_INTERNALPAINT) -> DefWindowProc), which profiled at
+/// ~2 ms of kernel time each; at the tracker's 16 ms cadence that kept the main thread at ~45% of a
+/// core for the whole match. The tracker therefore reads window state with direct Win32 calls on
+/// this cached handle and only goes through Tauri for actual changes.
+static OVERLAY_RAW: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+#[cfg(windows)]
+fn cached_overlay_hwnd(win: &tauri::WebviewWindow) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+    let raw = OVERLAY_RAW.load(Ordering::Relaxed);
+    if raw != 0 {
+        let h = HWND(raw as *mut core::ffi::c_void);
+        if unsafe { IsWindow(Some(h)).as_bool() } {
+            return Some(h);
+        }
+    }
+    // First use or the window was recreated: one round trip to refresh the cache.
+    let h = win.hwnd().ok()?;
+    OVERLAY_RAW.store(h.0 as isize, Ordering::Relaxed);
+    Some(h)
+}
+
+/// DPI scale of the overlay window without a main-thread round trip.
+#[cfg(windows)]
+fn dpi_scale(win: &tauri::WebviewWindow) -> f64 {
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    match cached_overlay_hwnd(win) {
+        Some(h) => match unsafe { GetDpiForWindow(h) } {
+            0 => 1.0,
+            dpi => dpi as f64 / 96.0,
+        },
+        None => 1.0,
+    }
+}
+
+/// True while an augment-selection screen is detected and its chips are on screen (set by the
+/// auto-scan loop). One of the two reasons the flip breaker is allowed to force composition.
+static AUGMENT_ON_SCREEN: AtomicBool = AtomicBool::new(false);
+pub fn set_augment_on_screen(v: bool) {
+    AUGMENT_ON_SCREEN.store(v, Ordering::Relaxed);
+}
+
 // Logical-pixel margins the overlay adds around the client rect: room for the logo that
 // straddles the top-left corner and the modules that sit off the right edge.
 const M_LEFT: f64 = 90.0;
@@ -210,6 +256,7 @@ fn tracker_loop(app: AppHandle) {
     let mut last_diag = Instant::now() - Duration::from_secs(10);
     let mut last_geom: Option<(i32, i32, i32, i32)> = None;
     let mut last_fgw: isize = 0; // previous foreground window (re-raise on change)
+    let mut last_target: Option<serde_json::Value> = None; // last overlay-target payload sent
     let mut tick: u64 = 0;
 
     // Our own overlay handle (for the foreground test - clicking a card must not hide us).
@@ -276,7 +323,7 @@ fn tracker_loop(app: AppHandle) {
                 }
             }
             if let Some(r) = primary_monitor_rect() {
-                let scale = overlay.scale_factor().unwrap_or(1.0);
+                let scale = dpi_scale(&overlay);
                 let (ox, oy, ow, oh) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
                 let geom = (ox, oy, ow, oh);
                 if last_geom != Some(geom) {
@@ -320,12 +367,12 @@ fn tracker_loop(app: AppHandle) {
         // Keep the League PID set fresh so the by-process foreground test below stays correct
         // even when the client recreates or restarts its windows. Only while hidden (idle 250ms
         // loop) so we never add a process scan to the in-game fast path.
-        if !shown
-            && ((client_pids.is_empty() && game_pids.is_empty())
-                || last_pid_refresh.elapsed() > Duration::from_secs(2))
-        {
-            client_pids = pids_for(&["LeagueClientUx"]);
-            game_pids = pids_for(&["League of Legends"]);
+        // Every 2 s, one snapshot for both sets. (Was: refresh on EVERY 250 ms tick whenever both
+        // sets were empty - i.e. the whole time League isn't running - and two scans per refresh.)
+        if !shown && last_pid_refresh.elapsed() > Duration::from_secs(2) {
+            let found = crate::procs::matching(&["LeagueClientUx", "League of Legends"]);
+            client_pids = found.iter().filter(|(_, n)| n.contains("LeagueClientUx")).map(|(p, _)| *p).collect();
+            game_pids = found.iter().filter(|(_, n)| n.contains("League of Legends")).map(|(p, _)| *p).collect();
             last_pid_refresh = Instant::now();
         }
 
@@ -377,11 +424,10 @@ fn tracker_loop(app: AppHandle) {
                     target_pids = game_pids.clone();
                     tracing::info!(target: "overlay", hwnd = ?h.0, pids = ?game_pids, "found GAME window");
                     crate::elevation::check_pids(&app, "game", &game_pids);
-                    // Force League off Independent Flip so this always-on-top overlay actually
-                    // composites over it (no-op after the first successful run). Takes effect on
-                    // the game's next launch, so it's a one-time fix that sticks.
-                    crate::fsopt::ensure_disabled();
-                    crate::fsopt::ensure_swap_upgrade_disabled();
+                    // Undo the permanent "no fullscreen optimizations" flags older versions wrote
+                    // for League (they cost FPS every match). Composition is now forced on demand
+                    // by the flip breaker instead. Once per session; next game launch.
+                    crate::fsopt::revert_legacy_flags();
                 }
             } else if !valid {
                 // No game window yet and our client handle is gone - (re)acquire the client window.
@@ -408,6 +454,7 @@ fn tracker_loop(app: AppHandle) {
                 let _ = overlay.hide();
                 shown = false;
                 let _ = app.emit("overlay-target", json!({ "present": false }));
+                last_target = None;
             }
             continue;
         };
@@ -429,6 +476,7 @@ fn tracker_loop(app: AppHandle) {
                 let _ = overlay.hide();
                 shown = false;
                 let _ = app.emit("overlay-target", json!({ "present": false }));
+                last_target = None;
             }
             continue;
         }
@@ -463,7 +511,7 @@ fn tracker_loop(app: AppHandle) {
         // keep its modules on-screen.
         let work = monitor_work_area(chwnd).unwrap_or(r);
 
-        let scale = overlay.scale_factor().unwrap_or(1.0);
+        let scale = dpi_scale(&overlay);
         // In-game the overlay covers the game window exactly (chips anchor to card rects in
         // client px); the client overlay keeps margins for the logo + right rail.
         let (lm, tm, rm, bm) = if context == "game" {
@@ -480,7 +528,8 @@ fn tracker_loop(app: AppHandle) {
 
         // --- 3. Position + visibility ---
         let geom = (ox, oy, ow, oh);
-        if last_geom != Some(geom) {
+        let geom_changed = last_geom != Some(geom);
+        if geom_changed {
             // "The overlay is in the wrong place" needs evidence too; edge-triggered, so no throttle.
             if let Err(e) = overlay.set_position(PhysicalPosition::new(ox, oy)) {
                 tracing::warn!(target: "overlay", error = %e, x = ox, y = oy, "set_position() failed");
@@ -497,8 +546,7 @@ fn tracker_loop(app: AppHandle) {
             // window can itself be topmost; when it gets raised on focus it lands above us, so
             // we re-assert the moment the foreground window changes (e.g. tabbing back into the
             // client) rather than waiting on the periodic safety-net tick.
-            let os_visible = overlay
-                .hwnd()
+            let os_visible = cached_overlay_hwnd(&overlay)
                 .map(|h| unsafe { IsWindowVisible(h).as_bool() })
                 .unwrap_or(false);
             let fg_changed = (fgw.0 as isize) != last_fgw;
@@ -532,7 +580,9 @@ fn tracker_loop(app: AppHandle) {
                     tracing::info!(target: "overlay", w = cw, h = ch, x = cl, y = ct, "shown over client");
                 }
                 shown = true;
-            } else if fg_changed || tick.is_multiple_of(16) {
+            } else if fg_changed || tick.is_multiple_of(125) {
+                // Safety-net re-assert ~every 2 s (was every 16 ticks = 4/s, each a main-thread
+                // round trip + SetWindowPos). Foreground changes still re-assert immediately.
                 let _ = overlay.set_always_on_top(true);
             }
         } else if shown {
@@ -552,11 +602,14 @@ fn tracker_loop(app: AppHandle) {
         // Let the auto-scan loop know the in-game overlay is up (only in game context).
         set_game_shown(shown && context == "game");
 
-        // Flip breaker: while the in-game overlay is up, park a 1px non-layered window on the
-        // game's bottom-left corner so DWM keeps the game composited (layered windows like our
-        // overlay are ignored by the occlusion test that decides independent flip - see
-        // flipbreak.rs). Hidden the moment the overlay isn't over a game.
-        if shown && context == "game" {
+        // Flip breaker: park a 1px non-layered window on the game's bottom-left corner so DWM
+        // composites the game (layered windows like our overlay are ignored by the occlusion test
+        // that decides independent flip - see flipbreak.rs). Forcing composition costs the game
+        // FPS and frame pacing, so it is ONLY up while the overlay has something to show: Tab held
+        // (interactive panel / player cards) or augment chips on screen. The rest of the match the
+        // game keeps independent flip and the idle, transparent overlay costs nothing.
+        let needs_composition = crate::hotkeys::tab_down() || AUGMENT_ON_SCREEN.load(Ordering::Relaxed);
+        if shown && context == "game" && needs_composition {
             let pos = (cl, ct + ch - 1);
             if breaker_at != Some(pos) {
                 crate::flipbreak::show_at(pos.0, pos.1);
@@ -571,10 +624,9 @@ fn tracker_loop(app: AppHandle) {
         }
 
         // Tell the page where the client sits inside the overlay (logical px).
-        if tick.is_multiple_of(4) || last_geom == Some(geom) {
-            let _ = app.emit(
-                "overlay-target",
-                json!({
+        // Was `|| last_geom == Some(geom)` - always true here (last_geom was just set to geom), so
+        // this fired every 16ms tick: ~60 IPC events/s into the full-screen webview all match.
+        let target = json!({
                     "present": true,
                     "active": active,
                     "context": context,
@@ -589,9 +641,17 @@ fn tracker_loop(app: AppHandle) {
                     "monTop": (work.top - oy) as f64 / scale,
                     "monRight": (work.right - ox) as f64 / scale,
                     "monBottom": (work.bottom - oy) as f64 / scale,
-                }),
-            );
+                });
+        // Emit only when something changed, plus a 1 s keepalive. Each emit is an eval into the
+        // webview = a main-thread wakeup (see OVERLAY_RAW).
+        if geom_changed || last_target.as_ref() != Some(&target) || tick.is_multiple_of(62) {
+            let _ = app.emit("overlay-target", target.clone());
+            last_target = Some(target);
         }
+
+        // The mouse hook is only useful while the overlay can take clicks: the client overlay, or
+        // Tab held in game. Everywhere else it just taxes every mouse event (see hotkeys.rs).
+        crate::hotkeys::set_mouse_hook_wanted(shown && (context != "game" || crate::hotkeys::tab_down()));
 
         if !shown {
             continue;
@@ -698,7 +758,7 @@ fn interact_tick(
 #[cfg(windows)]
 fn is_click_through(win: &tauri::WebviewWindow) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TRANSPARENT};
-    match win.hwnd() {
+    match cached_overlay_hwnd(win).ok_or(()) {
         Ok(hwnd) => unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & (WS_EX_TRANSPARENT.0 as isize) != 0 },
         Err(_) => true,
     }
@@ -928,17 +988,9 @@ fn primary_monitor_rect() -> Option<windows::Win32::Foundation::RECT> {
 
 /// PIDs of running processes whose name contains any of `names`.
 #[cfg(windows)]
+/// One Toolhelp snapshot (see procs.rs) - this used to be a full sysinfo refresh of every process.
 pub(crate) fn pids_for(names: &[&str]) -> HashSet<u32> {
-    let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    let mut out = HashSet::new();
-    for proc in sys.processes().values() {
-        let n = proc.name().to_string_lossy();
-        if names.iter().any(|want| n.contains(want)) {
-            out.insert(proc.pid().as_u32());
-        }
-    }
-    out
+    crate::procs::pids_named(names)
 }
 
 /// First visible, reasonably-sized top-level window owned by one of `pids`.

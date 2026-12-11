@@ -73,7 +73,7 @@ Page cache TTL is 75 seconds, at most 100 native entries plus 100 frontend promi
 
 ## Public stream
 
-POST one roster to `https://lantern.yuma-homeserver.online/api/match/scan` with JSON content and `Accept: application/x-ndjson`. Use `platform`, `mode: mayhem`, `depth: standard`, `matchCount: 30`, `timelineMatches: 0`, `includeChallenges: true`, and visible `players: [{id, riotId, teamId, championId?}]`. The endpoint already reuses overlapping server work. Do not upload local matches: no supported upload endpoint exists.
+POST one roster to `https://lantern.x.setsu.gg/api/match/scan` with JSON content and `Accept: application/x-ndjson`. Use `platform`, `mode: mayhem`, `depth: standard`, `matchCount: 30`, `timelineMatches: 0`, `includeChallenges: true`, and visible `players: [{id, riotId, teamId, championId?}]`. The endpoint already reuses overlapping server work. Do not upload local matches: no supported upload endpoint exists.
 
 Every event has `scanId`, increasing `sequence`, `type`, `at`; player events have `playerId`. Payload fields are top-level. Store profile/rank/mastery/current mastery/insights/error/complete events independently. Replace insights, relations and comparisons, including disappeared pills. Preserve section errors alongside useful sections. Accepted stream version must be 1; unknown future event types are retained or ignored without interpretation. EOF without `complete` is an interruption. HTTP/stream errors preserve received sections. A ten-minute deadline prevents indefinite loading.
 

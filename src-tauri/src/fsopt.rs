@@ -1,3 +1,7 @@
+//! HISTORY: LanternGG <= 0.15.2 forced League out of Independent Flip permanently via per-exe
+//! registry flags. That cost FPS every match, so 0.15.3 only REVERTS them (`revert_legacy_flags`)
+//! and forces composition on demand instead (flipbreak.rs). Original rationale kept below.
+//!
 //! Force League out of Independent Flip / fullscreen optimizations so an external always-on-top
 //! overlay actually composites over it.
 //!
@@ -22,26 +26,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static APPLIED: AtomicBool = AtomicBool::new(false);
-static SWAP_APPLIED: AtomicBool = AtomicBool::new(false);
 
 const LAYERS_KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
 const FLAG: &str = "DISABLEDXMAXIMIZEDWINDOWEDMODE";
 const GPU_PREFS_KEY: &str = r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences";
-
-/// Full path of the running `League of Legends.exe` (the game, not the client), via sysinfo -
-/// the same source `overlay::pids_for` uses.
-fn league_exe_path() -> Option<String> {
-    let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    for proc in sys.processes().values() {
-        if proc.name().to_string_lossy().contains("League of Legends") {
-            if let Some(exe) = proc.exe() {
-                return Some(exe.to_string_lossy().into_owned());
-            }
-        }
-    }
-    None
-}
 
 /// Run `reg.exe` with no console window (we're a GUI process - a visible flash would be ugly).
 pub(crate) fn run_reg(args: &[&str]) -> Option<std::process::Output> {
@@ -52,11 +40,6 @@ pub(crate) fn run_reg(args: &[&str]) -> Option<std::process::Output> {
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()
-}
-
-/// Existing compat-layer string for `exe` (the `REG_SZ` data), or None if no value is set yet.
-fn existing_layers(exe: &str) -> Option<String> {
-    read_reg_value(LAYERS_KEY, exe)
 }
 
 /// Read one registry value's data via `reg.exe query` (no console window). Returns the data
@@ -79,98 +62,76 @@ pub(crate) fn read_reg_value(key: &str, value: &str) -> Option<String> {
     None
 }
 
-/// Ensure fullscreen optimizations are disabled for the running League executable. Idempotent and
-/// cheap to call repeatedly - it does real work at most once per session (guarded by `APPLIED`),
-/// and only once it can resolve the exe path (so calling it before the game launches is a no-op
-/// that retries later).
-pub fn ensure_disabled() {
-    if APPLIED.load(Ordering::Relaxed) {
+/// Undo the per-exe flags that LanternGG <= 0.15.2 wrote for `League of Legends.exe`:
+/// the `DISABLEDXMAXIMIZEDWINDOWEDMODE` compat layer and `SwapEffectUpgradeEnable=0`.
+///
+/// Why they're gone: both force League's DX11 swapchain onto the legacy blt-model, DWM-composited
+/// present path for the WHOLE match (and every later match - they persist in HKCU). That cost real
+/// FPS and frame pacing on every movement, even with Lantern closed. The overlay now forces
+/// composition only while it actually has something to show (see `flipbreak.rs`), so the
+/// permanent flags are not needed. Only our own tokens are removed; anything else the user set
+/// (HIGHDPIAWARE, GpuPreference=…, …) is preserved. Runs once per session; takes effect on the
+/// game's next launch.
+pub fn revert_legacy_flags() {
+    if APPLIED.swap(true, Ordering::Relaxed) {
         return;
     }
-    let Some(exe) = league_exe_path() else {
-        return; // game not running yet - try again next time we find its window
-    };
-
-    let current = existing_layers(&exe).unwrap_or_default();
-    if current
-        .split_whitespace()
-        .any(|t| t.eq_ignore_ascii_case(FLAG))
-    {
-        // Already disabled - by us on a previous run, or by the user. Nothing to do.
-        APPLIED.store(true, Ordering::Relaxed);
-        tracing::info!(target: "fsopt", exe = %exe, "fullscreen-opt already disabled");
-        return;
-    }
-
-    // Merge: preserve any flags the user set, drop the leading "~" marker, re-add it once.
-    let mut tokens: Vec<&str> = current.split_whitespace().filter(|t| *t != "~").collect();
-    tokens.push(FLAG);
-    let value = format!("~ {}", tokens.join(" "));
-
-    match run_reg(&["add", LAYERS_KEY, "/v", &exe, "/t", "REG_SZ", "/d", &value, "/f"]) {
-        Some(o) if o.status.success() => {
-            APPLIED.store(true, Ordering::Relaxed);
-            tracing::info!(
-                target: "fsopt",
-                exe = %exe,
-                value = %value,
-                "disabled fullscreen optimizations; takes effect on the next game launch"
-            );
+    // Layers: space-separated, optional leading "~".
+    for (name, data) in league_values(LAYERS_KEY) {
+        let rest: Vec<&str> = data
+            .split_whitespace()
+            .filter(|t| *t != "~" && !t.eq_ignore_ascii_case(FLAG))
+            .collect();
+        if rest.len() == data.split_whitespace().filter(|t| *t != "~").count() {
+            continue; // our flag isn't there
         }
-        Some(o) => tracing::warn!(
-            target: "fsopt",
-            stderr = %String::from_utf8_lossy(&o.stderr).trim(),
-            "reg add failed"
-        ),
-        None => tracing::warn!(target: "fsopt", "could not invoke reg.exe"),
+        let new = if rest.is_empty() { None } else { Some(format!("~ {}", rest.join(" "))) };
+        write_or_delete(LAYERS_KEY, &name, new.as_deref());
+    }
+    // UserGpuPreferences: ';'-separated tokens.
+    for (name, data) in league_values(GPU_PREFS_KEY) {
+        let toks: Vec<&str> = data.split(';').map(str::trim).filter(|t| !t.is_empty()).collect();
+        let rest: Vec<&str> = toks
+            .iter()
+            .copied()
+            .filter(|t| !t.eq_ignore_ascii_case("SwapEffectUpgradeEnable=0"))
+            .collect();
+        if rest.len() == toks.len() {
+            continue;
+        }
+        let new = if rest.is_empty() { None } else { Some(format!("{};", rest.join(";"))) };
+        write_or_delete(GPU_PREFS_KEY, &name, new.as_deref());
     }
 }
 
-/// Ensure Windows 11's "Optimizations for windowed games" is disabled for the running League
-/// executable. On 24H2+ this optimization upgrades even windowed/borderless games to the
-/// flip-model presentation path, which bypasses DWM composition exactly like classic fullscreen
-/// optimizations do - and `DISABLEDXMAXIMIZEDWINDOWEDMODE` does NOT cover it. Writing
-/// `SwapEffectUpgradeEnable=0` per-exe under UserGpuPreferences is the same registry value the
-/// supported Settings > Graphics "Don't use optimizations for windowed games" checkbox writes:
-/// HKCU, no admin, takes effect on the game's next launch. Merges with any tokens already there
-/// (GpuPreference=…, etc.). Idempotent, same call pattern as `ensure_disabled`.
-pub fn ensure_swap_upgrade_disabled() {
-    if SWAP_APPLIED.load(Ordering::Relaxed) {
-        return;
-    }
-    let Some(exe) = league_exe_path() else {
-        return; // game not running yet - try again next time we find its window
+/// (value name, REG_SZ data) for every value under `key` whose name is a League game exe path.
+fn league_values(key: &str) -> Vec<(String, String)> {
+    let Some(out) = run_reg(&["query", key]) else { return Vec::new() };
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.lines()
+        .filter_map(|l| {
+            let (name, data) = l.trim().split_once("    REG_SZ    ")?;
+            name.to_ascii_lowercase()
+                .ends_with("league of legends.exe")
+                .then(|| (name.trim().to_string(), data.trim().to_string()))
+        })
+        .collect()
+}
+
+fn write_or_delete(key: &str, name: &str, data: Option<&str>) {
+    let res = match data {
+        Some(d) => run_reg(&["add", key, "/v", name, "/t", "REG_SZ", "/d", d, "/f"]),
+        None => run_reg(&["delete", key, "/v", name, "/f"]),
     };
-
-    let current = read_reg_value(GPU_PREFS_KEY, &exe).unwrap_or_default();
-    let mut tokens: Vec<&str> = current
-        .split(';')
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .collect();
-    if tokens.iter().any(|t| t.eq_ignore_ascii_case("SwapEffectUpgradeEnable=0")) {
-        SWAP_APPLIED.store(true, Ordering::Relaxed);
-        tracing::info!(target: "fsopt", exe = %exe, "windowed-game optimizations already disabled");
-        return;
-    }
-    tokens.retain(|t| !t.to_ascii_lowercase().starts_with("swapeffectupgradeenable"));
-    tokens.push("SwapEffectUpgradeEnable=0");
-    let value = format!("{};", tokens.join(";"));
-
-    match run_reg(&["add", GPU_PREFS_KEY, "/v", &exe, "/t", "REG_SZ", "/d", &value, "/f"]) {
+    match res {
         Some(o) if o.status.success() => {
-            SWAP_APPLIED.store(true, Ordering::Relaxed);
-            tracing::info!(
-                target: "fsopt",
-                exe = %exe,
-                value = %value,
-                "disabled windowed-game optimizations; takes effect on the next game launch"
-            );
+            tracing::info!(target: "fsopt", key, exe = %name, new = ?data, "reverted legacy League flag")
         }
         Some(o) => tracing::warn!(
             target: "fsopt",
+            key,
             stderr = %String::from_utf8_lossy(&o.stderr).trim(),
-            "reg add (UserGpuPreferences) failed"
+            "reverting legacy League flag failed"
         ),
         None => tracing::warn!(target: "fsopt", "could not invoke reg.exe"),
     }

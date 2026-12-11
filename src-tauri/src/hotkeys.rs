@@ -37,6 +37,33 @@ static FORCED: AtomicBool = AtomicBool::new(false);
 /// The overlay window handle, so the mouse hook can drop its hit-testing without a round trip
 /// through Tauri (the hook runs on its own thread and must return in microseconds). 0 = unknown.
 static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
+/// Hook thread id (for PostThreadMessage) and whether the mouse hook should currently be installed.
+static HOOK_TID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static MOUSE_WANTED: AtomicBool = AtomicBool::new(true);
+/// WM_APP + 1: (re)evaluate MOUSE_WANTED and install/remove the mouse hook on the hook thread.
+const MSG_MOUSE_HOOK: u32 = 0x8000 + 1;
+
+/// Install the low-level mouse hook only while the overlay can actually take a click (client
+/// overlay, or Tab held in game). PERF: a WH_MOUSE_LL hook makes Windows route EVERY mouse event
+/// (at the mouse's full polling rate) through this process's hook thread before the game sees it -
+/// ~5% of a core plus a cross-process hop per event, for the entire match, while the in-game
+/// overlay is click-through and the hook has nothing to do. Edge-triggered; cheap to call per tick.
+pub fn set_mouse_hook_wanted(want: bool) {
+    if MOUSE_WANTED.swap(want, Ordering::Relaxed) == want {
+        return;
+    }
+    let tid = HOOK_TID.load(Ordering::Relaxed);
+    if tid != 0 {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
+        unsafe {
+            let _ = PostThreadMessageW(tid, MSG_MOUSE_HOOK, WPARAM(0), LPARAM(0));
+        }
+    }
+    if !want {
+        RMB_DOWN.store(false, Ordering::Relaxed); // no hook = no RMB-up edge; don't leave it stuck
+    }
+}
 
 /// Is Tab currently physically held? Polls the real-time key state rather than tracking
 /// key-down/up edges - a low-level hook can miss the key-up when a click changes focus, which
@@ -159,18 +186,38 @@ unsafe fn run() {
     };
     // A failed mouse hook is not fatal: the overlay still works, right-click over a card just
     // goes back to hitting the webview. Say so rather than leaving it a silent mystery.
-    let mouse_hook = match SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0) {
+    let install_mouse = || match SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0) {
         Ok(h) => Some(h),
         Err(e) => {
             tracing::error!(target: "hotkeys", error = %e, "failed to install mouse hook - right-click will not pass through the overlay");
             None
         }
     };
+    let mut mouse_hook = if MOUSE_WANTED.load(Ordering::Relaxed) { install_mouse() } else { None };
+    HOOK_TID.store(windows::Win32::System::Threading::GetCurrentThreadId(), Ordering::Relaxed);
     tracing::info!(target: "hotkeys", "input watch active (Tab=interact, F8=scan, RMB=pass-through)");
 
-    // LL hooks require the installing thread to pump messages.
+    // LL hooks require the installing thread to pump messages. The tracker posts MSG_MOUSE_HOOK
+    // when the mouse hook should come or go (hooks must be (un)installed on this thread).
     let mut msg = MSG::default();
-    while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+    while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        if msg.hwnd.0.is_null() && msg.message == MSG_MOUSE_HOOK {
+            let want = MOUSE_WANTED.load(Ordering::Relaxed);
+            match (want, mouse_hook.is_some()) {
+                (true, false) => {
+                    mouse_hook = install_mouse();
+                    tracing::debug!(target: "hotkeys", "mouse hook installed");
+                }
+                (false, true) => {
+                    if let Some(h) = mouse_hook.take() {
+                        let _ = UnhookWindowsHookEx(h);
+                    }
+                    tracing::debug!(target: "hotkeys", "mouse hook removed (overlay click-through)");
+                }
+                _ => {}
+            }
+        }
+    }
     let _ = UnhookWindowsHookEx(hook);
     if let Some(h) = mouse_hook {
         let _ = UnhookWindowsHookEx(h);

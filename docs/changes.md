@@ -1,5 +1,28 @@
 # Changes
 
+## 0.15.5 - 2026-12-11
+
+- The data server moved from `lantern.yuma-homeserver.online` to `lantern.x.setsu.gg`. Builds, the champion manifest, augment tier lists and icons, and player-card scans now load from the new host; earlier versions cannot reach any server data until they update.
+
+## 0.15.4 - 2026-12-06
+
+- Main-thread CPU in game (profiled at ~45% of a core, almost all kernel time): every Tauri window getter (`hwnd()`, `scale_factor()`), `emit` and `set_always_on_top` called from the 16 ms tracker posts a user event to tao's event loop, and tao answers each wakeup with a full `RedrawWindow(RDW_INTERNALPAINT)` → `WM_PAINT` → `DefWindowProc` round. The tracker now caches the overlay HWND and uses direct Win32 calls (`IsWindowVisible`, `GetWindowLongPtrW`, `GetDpiForWindow`), emits `overlay-target` only on change with a 1 s keepalive, and re-asserts topmost every ~2 s instead of 4 times a second.
+- The low-level mouse hook is installed only while the overlay can take clicks (client overlay, or Tab held in game). Before, every mouse event system-wide went through Lantern's hook thread for the whole match.
+- The overlay page's diagnostic rAF counter uses one probe per 3 s heartbeat instead of a permanent `requestAnimationFrame` loop that kept the full-screen webview producing frames at display rate.
+- The main window pauses all CSS animations while it is not focused. With occlusion throttling disabled app-wide (needed for the overlay), the infinite "In Game" status-dot pulse kept the hidden window compositing at the display rate for the whole match: ~27% of a core in the WebView2 GPU process plus ~6% renderer, measured to drop to ~0% when paused.
+- The overlay's apply-button glow ring runs 4 cycles instead of looping forever.
+- Process lookups use one Toolhelp snapshot (`procs.rs`) instead of `sysinfo` refreshing every process on the machine across a rayon pool. That full refresh ran from the overlay tracker (twice every 2 s), every augment auto-scan (every 350 ms) and each LCU discovery, and profiled at up to ~70% of a core over 18 threads.
+- The overlay tracker refreshed the League pid sets on every 250 ms tick whenever League was not running (two process scans per tick); it now refreshes every 2 s with one snapshot for both sets.
+- `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` already in the environment is now appended to Lantern's own flags instead of being overwritten (e.g. `--remote-debugging-port=9229` for CDP profiling).
+
+## 0.15.3 - 2026-12-06
+
+- In-game FPS: stop forcing League onto the composited present path for the whole match. Earlier versions wrote per-exe `DISABLEDXMAXIMIZEDWINDOWEDMODE` and `SwapEffectUpgradeEnable=0` flags that persisted even with Lantern closed and cost FPS and frame pacing on every movement; this version removes only those tokens (other user flags kept), effective on the next game launch.
+- The flip breaker now forces composition only while the overlay has something to show (Tab held or augment chips on screen) instead of the entire time the in-game overlay is up.
+- Augment auto-scan runs only in Arena and ARAM Mayhem (or debug mode). Other modes no longer capture the game window with PrintWindow about three times a second.
+- Fixed the tracker emitting `overlay-target` every 16 ms: the condition compared `last_geom` after assigning it, so it was always true. It now emits on geometry change or every fourth tick.
+- Known trade-off: if Windows grants League independent flip, pinned modules are not visible until Tab is held.
+
 ## 0.15.2 - 2026-09-10
 
 - Prefix only the active item set with `0`; leave alternative set names and filenames unnumbered.

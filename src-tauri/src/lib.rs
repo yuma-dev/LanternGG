@@ -9,6 +9,7 @@ mod hotkeys;
 mod wgc;
 #[cfg(windows)]
 mod flipbreak;
+mod procs;
 #[cfg(windows)]
 mod fsopt;
 mod elevation;
@@ -33,7 +34,7 @@ use tauri::{Emitter, Manager};
 
 /// LanternGG homeserver: a public static file host serving build/augment JSON and mirrored
 /// augment icons. This is the app's sole build-data source (replacing the old metasrc scraper).
-const DATA_BASE: &str = "https://lantern.yuma-homeserver.online";
+const DATA_BASE: &str = "https://lantern.x.setsu.gg";
 
 // Arena augment tier list + Aurora's prismatic items, baked into the binary as an offline
 // fallback (the homeserver serves the live datasets at /augments.json).
@@ -952,6 +953,17 @@ fn ingame_data_mode() -> &'static str {
     }
 }
 
+/// True only when the live game is a mode with augment-selection screens (Arena, ARAM Mayhem).
+/// Unknown mode (Live Client API not answering yet) counts as false: no scan beats a wasted one.
+#[cfg(windows)]
+fn ingame_is_augment_mode() -> bool {
+    let qm = ingame_cell()
+        .lock()
+        .ok()
+        .and_then(|c| c.get("queueMode").and_then(|v| v.as_str().map(String::from)));
+    qm.is_some_and(|m| matches!(riotdata::mode_info(&m).0, "arena" | "mayhem"))
+}
+
 /// Build the CV match dictionary for the mode being played. Mayhem resolves against the mayhem
 /// augment namespace (no prismatic ITEMS - those pickers are Arena-only); everything else uses
 /// the Arena set. Prefers the live-fetched dataset over the baked fallback. Cheap enough to build
@@ -1070,11 +1082,16 @@ fn auto_scan_loop(app: tauri::AppHandle) {
 
         // Only run while the in-game overlay (or debug full-screen) is actually showing AND the
         // user hasn't turned automatic augment detection off.
-        if !settings::auto_scan_augments() || !overlay::game_overlay_active() {
+        // Augment screens only exist in Arena / ARAM Mayhem. Every other mode (and an unknown
+        // mode) skips the capture entirely - it was a full-window PrintWindow + CV pass ~3x/s for
+        // the whole match in modes that can never show an augment. Debug mode always scans.
+        let augment_mode = overlay::debug_on() || ingame_is_augment_mode();
+        if !settings::auto_scan_augments() || !overlay::game_overlay_active() || !augment_mode {
             if !last_sig.is_empty() {
                 last_sig.clear();
                 let _ = app.emit("augment-scan", json!({ "present": false }));
             }
+            overlay::set_augment_on_screen(false);
             active = false;
             miss = 0;
             continue;
@@ -1153,6 +1170,7 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                 );
                 let value = json!({ "present": true, "layout": det.id, "clientW": w, "clientH": h, "cards": cards });
                 let _ = app.emit("augment-scan", value);
+                overlay::set_augment_on_screen(true);
                 last_sig = sig;
             }
             None => {
@@ -1166,6 +1184,7 @@ fn auto_scan_loop(app: tauri::AppHandle) {
                         active = false;
                         tracing::debug!(target: "autoscan", "emitted clear (screen gone)");
                         let _ = app.emit("augment-scan", json!({ "present": false }));
+                        overlay::set_augment_on_screen(false);
                     }
                 } else {
                     // Nothing shown, nothing detected → relax to the lazy idle cadence.
@@ -1477,12 +1496,19 @@ pub fn run() {
     // CalculateNativeWinOcclusion (the cost is the overlay/main webviews not throttling while hidden,
     // a small idle-CPU hit) - added so a single release has the best shot at fixing the affected
     // machine, since the test loop (cut release → user gets in-game) is slow.
+    //
+    // Any value already in the environment is kept and appended (e.g.
+    // `--remote-debugging-port=9229` to attach DevTools/CDP when profiling the webviews).
     #[cfg(windows)]
-    std::env::set_var(
-        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-        "--disable-features=msWebView2UseVisualHostingForRootView,CalculateNativeWinOcclusion \
-         --disable-backgrounding-occluded-windows",
-    );
+    {
+        let ours = "--disable-features=msWebView2UseVisualHostingForRootView,CalculateNativeWinOcclusion \
+                    --disable-backgrounding-occluded-windows";
+        let args = match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+            Ok(extra) if !extra.trim().is_empty() => format!("{ours} {}", extra.trim()),
+            _ => ours.to_string(),
+        };
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args);
+    }
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
