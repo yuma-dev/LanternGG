@@ -188,6 +188,18 @@
 
         <section>
           <div class="shead">
+            <div class="stitle">Privacy</div>
+            <div class="ssub">What LanternGG sends to its own server. Details in PRIVACY.md on GitHub.</div>
+          </div>
+          {@render toggle(
+            "playerCardsServer",
+            "Player-card stats from the LanternGG server",
+            "Sends the Riot IDs, teams and champions visible in your lobby or game to lantern.x.setsu.gg to fetch their recent stats. Off: cards use only your local match history.",
+          )}
+        </section>
+
+        <section>
+          <div class="shead">
             <div class="stitle">Administrator</div>
             <div class="ssub">
               Only needed if Riot Client / League itself runs as administrator. Windows then hides

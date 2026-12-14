@@ -37,6 +37,9 @@ pub struct Settings {
     /// Applied at startup and live-reloadable from the Diagnostics panel. The `LANTERN_LOG` env
     /// var wins at startup when set. See log/mod.rs.
     pub log_filter: String,
+    /// Send the visible lobby/game roster (Riot IDs, team, champion) to the LanternGG server for
+    /// player-card stats. Off = cards show only local match history. Disclosed in PRIVACY.md.
+    pub player_cards_server: bool,
 }
 
 impl Default for Settings {
@@ -52,6 +55,7 @@ impl Default for Settings {
             auto_scan_augments: true,
             run_as_admin: false,
             log_filter: "info".into(),
+            player_cards_server: true,
         }
     }
 }

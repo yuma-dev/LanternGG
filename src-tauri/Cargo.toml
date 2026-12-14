@@ -1,8 +1,11 @@
 [package]
 name = "tauri-app"
-version = "0.15.5"
-description = "A Tauri App"
-authors = ["you"]
+version = "0.15.6"
+description = "LanternGG - League of Legends builds, runes and in-game overlay"
+authors = ["yuma"]
+license = "MIT"
+repository = "https://github.com/yuma-dev/LanternGG"
+homepage = "https://lantern.x.setsu.gg"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

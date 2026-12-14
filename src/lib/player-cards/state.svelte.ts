@@ -1,4 +1,4 @@
-import { getPlayerHistoryPage, getPlayerRoster } from '../tauri';
+import { getPlayerHistoryPage, getPlayerRoster, getSettings } from '../tauri';
 import { DATA_BASE } from '../config';
 import { emptyServer, reduceServer } from './reducer';
 import { scanPlayers } from './scan-client';
@@ -120,6 +120,12 @@ export class PlayerCardsState {
     void this.scanServer(roster,generation,signal,revision);
   }
   private async scanServer(roster: Roster, generation: number, signal: AbortSignal, revision:number) {
+    // Opt-out (Settings > Privacy): never send the roster to the LanternGG server.
+    const settings = await getSettings().catch(() => null);
+    if (settings && !settings.playerCardsServer) {
+      if (generation === this.generation && revision === this.serverRevision) { clearTimeout(this.deadline); this.server = {...emptyServer(), status:'idle'}; }
+      return;
+    }
     try {
       for await (const event of scanPlayers(DATA_BASE, {
         platform:roster.platform, mode:'mayhem', depth:'standard', matchCount:30, timelineMatches:0, includeChallenges:true,

@@ -1,5 +1,14 @@
 # Changes
 
+## 0.15.6 - 2026-12-14
+
+- In-game FPS: the Live Client API (served by the game process itself on `127.0.0.1:2999`) got a new TCP+TLS connection on every request, about 1.7 per second for the whole match (`/allgamedata` every 1.5 s plus `/gamestats` every second). `liveclient.rs` now keeps one shared keep-alive client, the champion loop fetches `/allgamedata` only until the champion is known and then probes `/gamestats` every 3 s, and `gameplay_started` latches once the game clock runs. Measured in game: 0 `TIME_WAIT` sockets to port 2999 (was ~194) and hitches over 20 ms down from 98 to 68 per minute.
+- Open source under the MIT license (`LICENSE`). Added `README.md` with a code signing policy and `PRIVACY.md` listing every network connection. The installer shows a privacy notice and the license.
+- New setting, Settings > Privacy > "Player-card stats from the LanternGG server" (on by default). Off: the visible roster is never sent to the server and the cards use only local match history.
+- The exe now carries real publisher metadata (company `yuma`, copyright, description) instead of the Tauri template defaults. Windows Defender's cloud model had quarantined unsigned builds as `Trojan:Win32/Bearfoos.A!ml`.
+- Added `.github/workflows/release.yml`: builds the release on GitHub Actions and, once the SignPath Foundation project is approved, Authenticode-signs the exe before bundling the installer.
+- Known issue: player cards still create a new League client connection on every 1 s roster poll in game (`player_cards.rs` `connection()`), about 3 new TLS connections per second to `LeagueClient`.
+
 ## 0.15.5 - 2026-12-11
 
 - The data server moved from `lantern.yuma-homeserver.online` to `lantern.x.setsu.gg`. Builds, the champion manifest, augment tier lists and icons, and player-card scans now load from the new host; earlier versions cannot reach any server data until they update.

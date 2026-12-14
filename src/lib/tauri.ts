@@ -91,6 +91,8 @@ export interface Settings {
   runAsAdmin: boolean;
   // EnvFilter directives for the log, e.g. "info" or "overlay=trace,mh=debug".
   logFilter: string;
+  // Send the visible roster (Riot IDs) to the LanternGG server for player-card stats (PRIVACY.md).
+  playerCardsServer: boolean;
 }
 export const getSettings = () => invoke<Settings>("get_settings");
 export const setSettings = (settings: Settings) => invoke("set_settings", { settings });

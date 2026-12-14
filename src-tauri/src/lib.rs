@@ -1233,8 +1233,21 @@ async fn ingame_champion_loop() {
     let mut last_slug: Option<String> = None;
     let mut miss: u32 = 0;
     loop {
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        match liveclient::ingame_champion_and_mode().await {
+        // PERF: /allgamedata (every player, item, rune and the whole event log, served by the game
+        // process) is only needed until the champion is known; it used to be fetched every 1.5 s
+        // for the entire match. Once detected, a tiny /gamestats probe every 3 s detects game end.
+        let known = last_slug.is_some();
+        tokio::time::sleep(Duration::from_millis(if known { 3000 } else { 1500 })).await;
+        let detected = if known {
+            if liveclient::game_alive().await {
+                miss = 0;
+                continue;
+            }
+            None
+        } else {
+            liveclient::ingame_champion_and_mode().await
+        };
+        match detected {
             Some((slug, mode)) => {
                 miss = 0;
                 if last_slug.as_deref() != Some(slug.as_str()) {
@@ -1271,6 +1284,7 @@ async fn ingame_champion_loop() {
                 if last_slug.is_some() {
                     miss += 1;
                     if miss >= 2 {
+                        liveclient::reset_gameplay_started();
                         if let Ok(mut c) = ingame_cell().lock() {
                             *c = json!({ "champion": null, "queueMode": null });
                         }

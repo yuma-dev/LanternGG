@@ -209,7 +209,11 @@ pub async fn player_roster() -> Result<Value, String> {
     if let Ok(mut s) = session().lock() {
         s.visible = seen;
     }
-    let gameplay_started = matches!(phase.as_str(), "InProgress" | "Reconnect") && crate::liveclient::gameplay_started().await;
+    let in_game_phase = matches!(phase.as_str(), "InProgress" | "Reconnect");
+    if !in_game_phase {
+        crate::liveclient::reset_gameplay_started();
+    }
+    let gameplay_started = in_game_phase && crate::liveclient::gameplay_started().await;
     Ok(json!({"scope":scope,"platform":platform,"phase":phase,"queueId":queue,"players":players,"gameplayStarted":gameplay_started}))
 }
 
